@@ -1,0 +1,25 @@
+# Local state is private, even when using public addresses.
+/wallets*.json
+/data/
+/cache/
+/feed/
+/daily/
+*.json
+*.jsonl
+*.log
+*.tmp
+*.db
+*.sqlite*
+*.key
+*.pem
+.env*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
