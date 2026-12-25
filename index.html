@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minos 看板 · SN107</title>
+<link rel="stylesheet" href="/style.css">
+</head><body><main>
+<header><h1>Minos 看板 <small>SN107</small></h1><div class="row"><span id="sync" role="status">正在读取…</span><button id="reload" title="刷新看板" aria-label="刷新看板"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg><span>刷新</span></button></div></header>
+<div id="banner" hidden></div>
+<div id="problem" role="alert"></div>
+<div id="stats" class="card stats" hidden></div>
+<section id="forecast" class="card"></section>
+<div class="grid" id="panels" hidden>
+<div class="stack">
+<section class="card" id="personal"><div class="head"><h2>我的收款地址</h2><small>单位 SN107</small></div><table id="compare"></table><div class="subline" id="prices"></div></section>
+<section class="card" id="official"><div class="head"><h2>官方发放进度 <small>美东奖励日 · SN107</small></h2><span class="sub" id="officialStatus"></span></div><table id="officialTable" aria-label="Minos 官方每日奖励汇总"></table><div class="subline"><span>全网汇总 · 不公开钱包地址 · 点日期看详情</span><button type="button" id="officialMore" aria-expanded="false">查看全部</button></div></section>
+<section class="card" id="ledger"><div class="head"><h2>我的到账明细</h2><small>点记录查链上凭证</small></div><div id="ledgerRows"></div><button id="older" class="empty" style="width:100%" hidden>展开全部到账</button></section>
+<section class="card" id="cycle"><div class="head"><h2>发放间隔</h2><small id="chartText"></small></div><div id="plot"></div><div class="subline" id="timing"></div></section>
+<section class="card" id="rules"><div class="head"><h2>监测与提醒</h2><span id="status"></span></div>
+<details class="rule"><summary><span>到账与异常提醒</span><span class="arrow sub">查看规则</span></summary>
+<div class="info"><div>每 3 分钟查近期官方汇总，每 40 秒查已确认区块，每 20 秒检查待推送消息。配置 Bark 后才会推送，启动时不会逐笔推送历史到账。手机送达时间取决于推送服务。</div>
+<div>所选地址收到 SN107 转账时逐笔提醒。新来源单独提示待核，暂不计入 Minos 奖励。</div>
+<div>距已知发放地址的末笔满 36 小时标黄，48、72 小时各推送一次。长时间间隔后恢复发放也会提醒。</div>
+<div>新一轮停发满 2 小时后核对。任一地址未见到账、单笔中位数较上轮变化 ≥10%、收款地址数较前 7 轮中位数变化 ≥30%，合并提醒。无法从链上判断是否达标。</div>
+<div>确认区块延迟 10 分钟单独报警，恢复后补查。余额延迟 15 分钟单独提醒。</div></div></details>
+<details class="rule"><summary><span>最近的 Bark 提醒</span><span class="arrow sub">查看记录</span></summary><div id="noticeLog" class="info"></div></details>
+<details class="rule"><summary><span>发放口径与地址</span><span class="arrow sub">查看说明</span></summary><div id="method" class="info"></div></details>
+</section></div>
+<section id="network" class="card"><div class="head"><h2>链上发放记录 <small>北京时间</small></h2><div class="seg"><button data-mode="rounds" aria-pressed="true">按轮次</button><button data-mode="daily" aria-pressed="false">按天</button></div></div>
+<div id="brief"></div><div id="roundMetrics"></div><table id="track"></table><button id="more"></button></section></div>
+<div id="foot" class="foot"></div>
+</main><div role="status" id="tip"></div>
+<script src="/dashboard.js"></script>
+</body></html>
