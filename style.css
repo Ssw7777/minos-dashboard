@@ -320,3 +320,20 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
  #track .roundrow button small{font-size:9px}
  #track.daily .received small{font-size:9.5px}
 }
+
+.receiptAmount{display:inline-flex;align-items:baseline;justify-content:center;flex-wrap:wrap;column-gap:7px;line-height:1.22}
+.receiptAmount b,.atValue{white-space:nowrap}
+.atValue{font-size:12px;color:#38685b;font-weight:550}
+#track.daily .received small{margin-top:1px;color:#55766a}
+#track .found .atValue{color:#176348}
+@media(max-width:940px){
+  .atValue{font-size:11px}
+  .receiptAmount{column-gap:4px}
+}
+@media(max-width:700px){
+  .receiptAmount{display:flex;flex-direction:column;align-items:center}
+  #track.daily .received small{font-size:9.5px;margin:0}
+  .atValue{font-size:10px}
+  #track.daily tr.found td{padding-block:3px}
+  .item .arrow small{font-size:10px}
+}

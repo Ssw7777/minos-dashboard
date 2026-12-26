@@ -3,6 +3,7 @@
 import json
 import os
 import threading
+from decimal import Decimal
 import unittest
 import urllib.error
 import urllib.request
@@ -15,6 +16,7 @@ import alerts
 import chain
 import official
 import periods
+import receipt_prices
 import watch
 
 
@@ -111,6 +113,52 @@ class DashboardTests(unittest.TestCase):
         periods.attach(report, rows, lambda batch: watch.batches(batch, 0))
         self.assertEqual(report["rounds"][0]["number"], 8)
         self.assertEqual(report["rounds"][-1]["number"], 97)
+
+    def test_second_before_receipt(self):
+        with patch.object(receipt_prices.http.client, "HTTPSConnection") as connection:
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'[[99000,0,0,0,"120.25",0,99999]]'
+            self.assertEqual(receipt_prices.quote_before(100), Decimal("120.25"))
+            connection.return_value.request.assert_called_once_with(
+                "GET", "/api/v3/klines?symbol=TAOUSDT&interval=1s"
+                "&startTime=99000&endTime=99999&limit=1",
+            )
+            response.read.return_value = b'[[100000,0,0,0,"999.99",0,100999]]'
+            self.assertIsNone(receipt_prices.quote_before(100))
+            response.status = 503
+            self.assertIsNone(receipt_prices.quote_before(100))
+
+    def test_received_value_uses_event_not_live_ticker(self):
+        rows = [dict(ts=102, tao=32000000, amount=2000000000),
+                dict(ts=203, tao=25000000, amount=1250000000)]
+        prices = {"102": "125.25"}
+        receipt_prices.apply_prices(rows, prices)
+        self.assertEqual(rows[0]["receiptValue"], 4.008)
+        self.assertEqual(rows[0]["receiptPrice"], 2.004)
+        self.assertNotIn("receiptValue", rows[1])
+        with (
+            patch.object(receipt_prices, "quote_before", return_value=Decimal("160.64")) as get,
+            patch.object(receipt_prices, "write") as write,
+        ):
+            self.assertTrue(receipt_prices.backfill(rows, prices))
+            self.assertFalse(receipt_prices.backfill(rows, prices))
+            get.assert_called_once_with(203)
+            write.assert_called_once()
+        self.assertEqual(rows[1]["receiptValue"], 4.016)
+        self.assertEqual(rows[0]["amount"], 2000000000)
+        self.assertEqual(alerts.fmt(1234567890), "1.23")
+
+    def test_receipt_survives_price_outage(self):
+        d = dict(history=[dict(ts=123, tao=10000000, amount=999999999)])
+        with (
+            patch.object(receipt_prices, "load_prices", return_value={}),
+            patch.object(receipt_prices, "quote_before", return_value=None),
+            patch.object(receipt_prices, "write") as write,
+        ):
+            receipt_prices.publish_report(d, True)
+            write.assert_called_once_with("feed/live.json", d)
+            self.assertNotIn("receiptValue", d["history"][0])
 
     def test_wallets(self):
         chain.configure([chain.SOURCE, chain.HOTKEY])

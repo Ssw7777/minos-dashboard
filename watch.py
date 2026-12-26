@@ -190,7 +190,7 @@ def official_report():
         return []
 
 
-def publish(s):
+def publish(s, refresh_prices=False):
     blocks = [
         load(p)
         for p in sorted(P("cache").glob("*.json"), key=lambda p: int(p.stem))
@@ -241,7 +241,13 @@ def publish(s):
     from periods import attach
 
     attach(report, rows, lambda items: batches(items, len(WALLETS)))
-    write("feed/live.json", report)
+    try:
+        from receipt_prices import publish_report
+
+        publish_report(report, refresh_prices)
+    except Exception:
+        print("Receipt prices unavailable", flush=True)
+        write("feed/live.json", report)
 
 
 def refresh(s, rpc):
@@ -292,7 +298,7 @@ def refresh(s, rpc):
         except Exception:
             print("runtime unavailable", flush=True)
     write("cursor.json", s)
-    publish(s)
+    publish(s, refresh_prices=True)
     print(f"ok #{s['block']} lag={now() - t}s", flush=True)
 
 

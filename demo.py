@@ -4,6 +4,7 @@ import datetime as dt
 import time
 
 from periods import attach
+from receipt_prices import apply_prices
 from watch import ET, batches, days, rounds
 
 
@@ -29,6 +30,7 @@ def sample():
                     wallet=wallet,
                     recipient=str(j),
                     id=f"example-{i}-{j}",
+                    tao=18000000 + i * 250000,
                     amount=1200000000 + i * 15000000,
                     hash="demo-block-" + str(block),
                 )
@@ -79,4 +81,6 @@ def sample():
         firstTime=starts[-1],
     )
     attach(result, records, lambda items: batches(items, 2))
+    history = result["history"]
+    apply_prices(history, {str(x["ts"]): str(138 + j) for j, x in enumerate(history)})
     return result

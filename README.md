@@ -38,7 +38,7 @@ Windows 可在 PowerShell 中将 `python3` 换成 `py`，首次运行前执行 `
 - **官方统计滞后时**，已确认的个人到账即时显示。若本期已截止，链上单笔与官方估算完全一致，地址数不超过达标数且匹配唯一，可先显示推定期次和标有「链上」的地址数。未能匹配的到账单列为「期次待核」。汇总更新后自动重新核对。
 - **对应关系为推定**。[官方汇总](https://github.com/minos-protocol/minos-app-rewards/blob/main/docs/reward-calculation.md#payout-summary-api) 提供已付款地址数，未给出逐笔期号。常规匹配只考虑截止后、汇总更新前的已确认转账，要求收款地址去重后与已发数一致，单笔金额与官方估算一致、可由奖池整除取整反推或符合早期两位小数舍入。按金额拆分多期合发，同额补发可跨轮合并。每笔至多归入一期，证据不足显示待核对。官方估算可能随达标人数变化。
 - **按轮与预测对照**。相邻转账间隔满 2 小时划为新一轮，每笔链上交易算一批。点击一轮可查看每批时间、间隔、笔数、金额分布及自己的到账。预计下轮采用最近最多 7 次首笔间隔的中位数，供参考。点顶部预计时间查看推算方法。
-- **个人到账**依据确认区块中的 SN107 质押转账事件。来自已知发放账户的转入计入累计，其他来源单列待核。当前持有与历史到账分别计算。报价缺失时显示横线。
+- **个人到账**依据确认区块中的 SN107 质押转账事件。来自已知发放账户的转入计入累计，其他来源单列待核。持有量按现价估值。每笔到账按事件中的 TAO 等值与到账前一秒的币安 TAO/USDT 收盘价折算。历史报价缓存在本机，缺价时自动重试并显示待补价。显示最多两位小数，汇总使用原始值。
 - 默认约每 3 分钟检查近期官方汇总，每 40 秒查链。页面自动更新，刷新按钮重读本机快照。初次回查在区块 9,600,000 之后取最近约 30 天，按已知发放账户的 nonce 变化定位候选区块，之后顺序追踪新确认区块。首轮回查不覆盖其他地址发出的历史转账。
 - `chain.py` 中的 `SOURCE` 和 `HOTKEY` 是公开链上的发放方与热键。链上事件布局按 Finney runtime 602 编写。发放方、转账方式或事件版本变化可能造成漏记。遇到数据延迟或版本提示应另行核对，未见到账不能证明未达标或官方停发。
 
@@ -56,9 +56,9 @@ Windows 可在 PowerShell 中将 `python3` 换成 `py`，首次运行前执行 `
 
 - 服务只绑定 `127.0.0.1`，没有公网登录机制。请勿端口转发或公开本机接口。同机其他程序也可能读取页面数据。
 - `wallets.json` 保存公开收款地址，`data/` 按地址列表隔离本机缓存、交易记录和提醒状态。两者均被 Git 忽略。切换地址后旧缓存留在本机。分享时请发仓库链接，避免打包已运行的目录。
-- [Minos 公开汇总](https://github.com/minos-protocol/minos-app-rewards/blob/main/docs/reward-calculation.md#payout-summary-api)只按日期请求。余额查询会向 Finney 公共 RPC 提交所配置地址的账户标识。程序还会访问币安公开 TAO/USDT 报价。启用 Bark 后设备密钥和通知内容会发送到 `api.day.app`。
+- [Minos 公开汇总](https://github.com/minos-protocol/minos-app-rewards/blob/main/docs/reward-calculation.md#payout-summary-api)只按日期请求。余额查询会向 Finney 公共 RPC 提交所配置地址的账户标识。程序还会访问币安公开 TAO/USDT 报价和[秒级行情](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints)。行情请求包含交易对和时间，不包含地址。启用 Bark 后设备密钥和通知内容会发送到 `api.day.app`。
 - 本项目不执行挖矿任务，不操作资产。源码按 [MIT](LICENSE) 许可发布。
 
 ## 开发与测试
 
-`app.py` 启动本机服务，`official.py` 查询官方汇总，`chain.py` 解析链上事件，`watch.py` 汇总轮次，`periods.py` 推定奖励期，`alerts.py` 管理提醒。前端使用原生 HTML、CSS 和 JavaScript，无需构建。离线测试运行 `python3 -m unittest -v`。
+`app.py` 启动本机服务，`official.py` 查询官方汇总，`chain.py` 解析链上事件，`watch.py` 汇总轮次，`receipt_prices.py` 补充历史估值，`periods.py` 推定奖励期，`alerts.py` 管理提醒。前端使用原生 HTML、CSS 和 JavaScript，无需构建。离线测试运行 `python3 -m unittest -v`。

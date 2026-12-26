@@ -6,9 +6,13 @@ const $ = id => document.getElementById(id),
 const time = (t, n = 5) => new Date((t + 28800) * 1000).toISOString().slice(11, 11 + n),
   date = t => new Date((t + 28800) * 1000).toISOString().slice(5, 10).replace('-', '/'),
   dt = t => date(t) + ' ' + time(t)
-const amt = (v, d = 5) => (v / 1e9).toFixed(d),
-  raw = v => amt(v, 9).replace(/\.?0+$/, '') || '0',
-  usd = v => v == null ? '—' : v.toFixed(2) + ' U'
+const twoDigits = new Intl.NumberFormat('en-US', {useGrouping:false, maximumFractionDigits:2})
+const cents = new Intl.NumberFormat('en-US', {useGrouping:false, minimumFractionDigits:2, maximumFractionDigits:2})
+const amt = v => v > 0 && v < 5000000 ? '＜0.01' : twoDigits.format(v / 1e9)
+const usd = v => !Number.isFinite(v) ? '—' : v > 0 && v < 0.005 ? '＜0.01 U' : cents.format(v) + ' U'
+// Old notices already contain formatted quantities. Keep identifiers untouched.
+const noticeTitle = title => String(title).replace(/(\d+\.\d{3,})(?=\s*SN107\b)/g,
+  n => amt(Math.round(Number(n) * 1e9)))
 const dur = v => Math.floor(v / 3600) + '小时' + String(Math.floor(v / 60) % 60).padStart(2, '0') + '分'
 const hrs = v => (v / 3600).toFixed(1),
   median = arr => {
@@ -91,10 +95,10 @@ function rewardDetail(r, px, demo) {
   } = r.interval
   const title = `<div class="row"><b>奖励统计</b>${link}</div><p>${dt(start)} 至 ${dt(end)} 截止</p>`
   if (!r.updated) return title + '<p>暂时没有取到这期数据，稍后自动重试。</p>'
-  const price = r.estimate == null ? '暂无每份估算' : `预计每份 <b>${raw(r.estimate)} SN107</b>` + (px == null ? '' : `（约 ${money(r.estimate,px)}）`)
+  const price = r.estimate == null ? '暂无每份估算' : `预计每份 <b>${amt(r.estimate)} SN107</b>` + (px == null ? '' : `（约 ${money(r.estimate,px)}）`)
   return `${title}<p>${officialExplanation(r)}</p>
     <p>最低 ${r.minimum} 分 · 已绑地址 ${r.qualified} 个 + 未绑地址 ${r.missing} 个 = ${r.shares} 份</p>
-    <p>${r.pool!=null?'预计奖池 '+raw(r.pool)+' SN107 · ':''}${price}</p>
+    <p>${r.pool!=null?'预计奖池 '+amt(r.pool)+' SN107 · ':''}${price}</p>
     <p class="sub">${r.delayed?'上次成功同步':'更新于'} ${precise(r.updated)}</p>`
 }
 
@@ -171,15 +175,31 @@ function walletLabel(receipts) {
   return ids.length ? '地址 ' + ids.join('、') : ''
 }
 
-function myAmount(receipts) {
+
+function receiptEstimate(receipts) {
+  if (!receipts.length || !receipts.every(x => Number.isFinite(x.receiptValue))) return '待补价'
+  return '≈ ' + usd(sum(receipts.map(x => x.receiptValue)))
+}
+
+function myAmount(receipts, showWallet = true) {
   if (!receipts.length) return dash
-  return `<b class="green">+${amt(sum(receipts.map(x=>x.amount)))}</b><small>${walletLabel(receipts)}</small>`
+  const value = receiptEstimate(receipts)
+  const amount = amt(sum(receipts.map(x => x.amount)))
+  return `<span class="receiptAmount" title="按每笔到账时的价格折算">
+    <b class="green">+${amount}</b><span class="atValue">${value}</span></span>` +
+    (showWallet ? `<small>${walletLabel(receipts)}</small>` : '')
+}
+
+function receiptUnit(x) {
+  return Number.isFinite(x.receiptPrice) ? '当时单价 ≈ ' + usd(x.receiptPrice) : '当时单价待补'
 }
 
 function receiptList(receipts) {
   return receipts.map(x =>
-    `<p>地址 ${x.wallet}　${precise(x.ts)}　<b>+${raw(x.amount)} SN107</b></p>`).join('')
+    `<p>地址 ${x.wallet}　${precise(x.ts)}　<b>+${amt(x.amount)} SN107</b>
+      <br>${receiptUnit(x)}　到账价值 <b>${receiptEstimate([x])}</b></p>`).join('')
 }
+
 
 function receiptNote(g) {
   const mine = [...index.byReceipt].filter(([x]) => x.roundNo && x.roundNo === g.number)
@@ -253,7 +273,7 @@ function chainDetail(r) {
   const reason = m.provisional ? '官方已付数尚未对上，暂按唯一匹配的单笔金额推定。' : '收款地址数与官方已发放数一致。' + basis
   return `<b>${badges(m.numbers)}链上发放 · 推定</b>
     <p>首笔 ${precise(m.start)}　末笔 ${precise(m.end)}</p>
-    <p>${m.paid} 笔 · 每笔 ${raw(m.unit)} SN107 · 历时 ${spanTime(m.end-m.start)}</p>
+    <p>${m.paid} 笔 · 每笔 ${amt(m.unit)} SN107 · 历时 ${spanTime(m.end-m.start)}</p>
     ${receipts}<p class="sub">${reason}</p>
     <details class="batches" data-id="${id}" ${keepOpen?'open':''}>
     <summary>查看 ${m.batches.length} 批明细</summary>${batchList(m.batches)}</details>`
@@ -301,7 +321,7 @@ function renderTimeline(d) {
   const boundaries = new Set(shown.flatMap(x => x.interval ? [time(x.interval.start),time(x.interval.end)] : []))
   const cutoff = boundaries.size === 1 ? `每日 ${[...boundaries][0]} 截止` : '点开看起止时间'
   const columns = mobile ? ['奖励期'] : ['轮次', '奖励期']
-  if (personal) columns.push('我的到账')
+  if (personal) columns.push(mobile || innerWidth <= 940 ? '我的到账' : '我的到账 · 当时估值')
   columns.push(...(mobile ? ['首笔*', '等待'] : ['首笔发放（推定）', '等待时长', '达标地址']))
   columns.push('已发放')
   if (!mobile || !personal) columns.push('实发每份')
@@ -344,7 +364,7 @@ function renderOverview(d, ctx) {
   const total = sum(mine.map(x => x.amount)),
     latest = sum(g.mine)
   const amount = v => amt(v) + '<em>SN107</em>'
-  const totalNote = `${mine.length} 笔` + (px != null ? ' · 现价约 ' + money(total, px) : '')
+  const totalNote = mine.length ? mine.length + ' 笔 · 到账时 ' + receiptEstimate(mine) : '暂无到账'
   const unitChange = prev ? (g.unit / prev.unit - 1) * 100 : null
   const change = prev ? `较上轮 ${unitChange>=0?'+':''}${unitChange.toFixed(1)}%` : '首次记录'
   const seen = latest ? '+' + amt(latest) : stale ? '待同步' : run < 7200 ? '等待核对' : '未见到账'
@@ -393,7 +413,7 @@ function renderAccounts(d, ctx) {
   put('compare', personal ? head(['收款地址', '本轮到账', '累计到账', '上次到账', '持有量']) + `<tbody>${rows}</tbody>` :
     '<tbody><tr><td class="empty">只看全网 · 运行 <code>python3 app.py --setup</code> 可添加地址。</td></tr></tbody>')
   put('prices', `<span>SN107 ≈ <b>${usd(px)}</b></span><span>TAO ≈ ${usd(now-d.taoTime<900?d.tao:null)}</span><span>本轮始于 ${dt(g.start)}</span>`)
-  if (personal) renderLedger(d, px)
+  if (personal) renderLedger(d)
 }
 
 function renderChart(d, cycles) {
@@ -476,7 +496,7 @@ function render(d) {
 }
 
 
-function renderLedger(d, px) {
+function renderLedger(d) {
   const open = new Set([...$('ledgerRows').querySelectorAll('details[open]')].map(x => x.dataset.tx))
   const rows = [...d.history].reverse().map(x => {
     const r = index.byReceipt.get(x)
@@ -486,9 +506,9 @@ function renderLedger(d, px) {
       <summary>
         <span>${date(x.ts)}<small>${time(x.ts, 8)}</small></span>
         <span>${badge(x.roundNo)} 地址 ${x.wallet}<small>${label}</small></span>
-        <span class="arrow green"><b>+${amt(x.amount)}</b><small>现价约 ${money(x.amount, px)}</small></span>
+        <span class="arrow green"><b>+${amt(x.amount)}</b><small>当时 ${receiptEstimate([x])}</small></span>
       </summary>
-      <div class="info">${period}到账数量　${raw(x.amount)} SN107<br>
+      <div class="info">${period}到账数量　${amt(x.amount)} SN107<br>${receiptUnit(x)}　合计 ${receiptEstimate([x])}<br>
         链上交易　${copy(x.block + '-' + x.ex, x.block + '-' + x.ex)}<br>
         区块哈希　${copy(x.hash, x.hash.slice(0, 11) + '…' + x.hash.slice(-8))}<br>
         收款地址　${copy(d.addresses[x.wallet - 1], short(d.addresses[x.wallet - 1]))}<br>
@@ -502,8 +522,8 @@ function renderLedger(d, px) {
 function renderAlerts(d, now) {
   $('status').className = 'control dot ' + (!d.bark.enabled ? 'muted' : d.bark.pending || !d.bark.heartbeat || now - d.bark.heartbeat > 150 ? 'amber' : 'green')
   $('status').textContent = !d.bark.enabled ? 'Bark 未开启' : d.bark.pending ? 'Bark 待发送' : !d.bark.heartbeat ? 'Bark 待同步' : now - d.bark.heartbeat > 150 ? 'Bark 检查延迟' : 'Bark 已开启'
-  put('noticeLog', d.bark.log.map(x => '<div>' + dt(x.ts) + '　' + safe(x.title) + ' · 服务已接收</div>').join('') || '暂无记录')
-  put('method', '<h3>统计方法</h3><div>已知发放地址　' + copy(d.source, short(d.source)) + '</div><div>自 ' + dt(d.firstTime) + ' 起按已知发放地址的成功 SN107 转账统计。相邻两笔间隔满 2 小时划为新一轮。一个链上交易编号算一批，笔数按实际转账事件统计。耗时是同轮首末笔的时间差，距上轮按两轮首笔计算。历史预计时间只用该轮及以前最近 7 次间隔的中位数回算，首次记录无预测。多档金额按实际笔数计算中位数。</div><div>奖励期按人数和金额推定。下次计数重置为北京时间 ' + dt(d.reset) + '。价格按链上 SN107/TAO 与币安 TAO/USDT 折算，不含滑点和费用。</div>')
+  put('noticeLog', d.bark.log.map(x => '<div>' + dt(x.ts) + '　' + safe(noticeTitle(x.title)) + ' · 服务已接收</div>').join('') || '暂无记录')
+  put('method', '<h3>统计方法</h3><div>已知发放地址　' + copy(d.source, short(d.source)) + '</div><div>自 ' + dt(d.firstTime) + ' 起按已知发放地址的成功 SN107 转账统计。相邻两笔间隔满 2 小时划为新一轮。一个链上交易编号算一批，笔数按实际转账事件统计。耗时是同轮首末笔的时间差，距上轮按两轮首笔计算。历史预计时间只用该轮及以前最近 7 次间隔的中位数回算，首次记录无预测。多档金额按实际笔数计算中位数。</div><div>奖励期按人数和金额推定。下次计数重置为北京时间 ' + dt(d.reset) + '。到账估值按每笔链上记录的 TAO 等值，乘以到账前一秒的币安 TAO/USDT 收盘价。持有量按现价折算。合计先按原始数值相加，再保留最多两位小数。</div>')
 }
 const spanTime = v => {
   v = Math.max(0, Math.round(v))
@@ -589,7 +609,7 @@ function batchView(g, i) {
     '首末笔相隔 ' + spanTime(g.duration) + ' · ' + b.length + ' 批 · 共 ' + amt(g.total) + ' SN107' + (active ? ' · 仍在观察' : '') +
     (g.pause != null ? '<br>距上轮末笔 ' + spanTime(g.pause) : '') +
     (gaps.length ? '<br>最长停顿 ' + spanTime(maxGap) + '（第 ' + pos + ' 批到第 ' + (pos + 1) + ' 批）' : '') +
-    '<br>单笔分布　' + g.bands.map(([v, c]) => raw(v) + ' × ' + c + ' 笔').join('，') + (g.bandCount > 8 ? ' 等' : '') +
+    '<br>单笔分布　' + g.bands.map(([v, c]) => amt(v) + ' × ' + c + ' 笔').join('，') + (g.bandCount > 8 ? ' 等' : '') +
     (g.people < g.count ? '<br>有地址收到多笔，链上无法确定是否为补发。' : '') +
     (e ? '<br>按当时最近 ' + e.n + ' 次间隔推算下轮为 ' + precise(e.at) + (e.n < 3 ? '（样本少）' : '') : '<br>此前没有间隔样本，无法估计下轮。') +
     (after ? '<br>下轮实际开始 ' + precise(after.start) : '') +
@@ -602,9 +622,9 @@ function batchList(b) {
   b.forEach((p, k) => {
     const mine = sum(p.mine)
     if (k && beijingDay(p.ts) !== beijingDay(b[k-1].ts)) h += '<div class="batchmine">' + date(p.ts) + '</div>'
-    const label = p.bands.length === 1 ? amt(p.bands[0][0], 5) : p.bands.length + ' 档'
+    const label = p.bands.length === 1 ? amt(p.bands[0][0]) : p.bands.length + ' 档'
     h += '<div class="batchrow ' + (mine ? 'mybatch' : '') + '" title="区块交易 ' + p.block + '-' + p.ex + '"><span>' + (p.position || k + 1) + '</span><span>' + time(p.ts, 8) + '</span><span class="' + (p.gap >= 300 ? 'amber' : '') + '">' + (p.gap == null ? '首批' : spanTime(p.gap)) + '</span><span>' + p.count + '</span><span>' + label + '</span></div>'
-    if (mine || p.bands.length > 1) h += '<div class="batchmine">' + p.mine.map((v, j) => v ? '地址 ' + (j + 1) + ' 收到 +' + raw(v) + ' · ' + p.block + '-' + p.ex : '').filter(Boolean).join('　') + (p.bands.length > 1 ? '<div>' + p.bands.map(([v, c]) => raw(v) + ' × ' + c + ' 笔').join('　') + '</div>' : '') + '</div>'
+    if (mine || p.bands.length > 1) h += '<div class="batchmine">' + p.mine.map((v, j) => v ? '地址 ' + (j + 1) + ' 收到 +' + amt(v) + ' · ' + p.block + '-' + p.ex : '').filter(Boolean).join('　') + (p.bands.length > 1 ? '<div>' + p.bands.map(([v, c]) => amt(v) + ' × ' + c + ' 笔').join('　') + '</div>' : '') + '</div>'
   })
   return h + '</div>'
 }
@@ -622,16 +642,16 @@ function roundRow(g) {
   const duration = spanTime(g.duration) + `<small>${g.batches.length} 批${D.ts-g.end<7200?' · 观察中':''}</small>`
   const interval = g.gap ? `<span class="${g.gap>=172800?'amber':''}">${hrs(g.gap)} h</span>` : dash
   const mine = sum(g.mine)
-  const amount = amt(g.unit, 4) + `<small>${g.bandCount===1?'同额':g.bandCount+' 档'}</small>`
+  const amount = amt(g.unit) + `<small>${g.bandCount===1?'同额':g.bandCount+' 档'}</small>`
   return [period, interval, duration, `${g.count} / ${g.people}`, D.addresses.length ?
-    (mine ? `<b class="green">+${amt(mine)}</b>` : dash) : amount
+    (mine ? myAmount(D.history.filter(x => x.known && x.roundNo === g.number), false) : dash) : amount
   ]
 }
 
 function trackDetails(g, i) {
   const periods = (index.byRound.get(g.number) || []).map(r => rangeLabel(r.interval))
   const note = periods.length ? '<div>推定奖励期　' + periods.join('、') + '</div>' : ''
-  return note + `<div class="myLine">${mineLines(g)}</div><div>单笔中位 ${raw(g.unit)} SN107 · ${g.bandCount===1?'每笔同额':g.bandCount+' 档金额'}</div>` + batchView(g, i)
+  return note + `<div class="myLine">${mineLines(g)}</div><div>单笔中位 ${amt(g.unit)} SN107 · ${g.bandCount===1?'每笔同额':g.bandCount+' 档金额'}</div>` + batchView(g, i)
 }
 
 function renderTrack() {

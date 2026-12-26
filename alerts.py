@@ -9,7 +9,7 @@ from watch import bj, load, now
 
 
 def fmt(v):
-    return f"{v / 1e9:.9f}".rstrip("0").rstrip(".")
+    return f"{v / 1e9:.2f}".rstrip("0").rstrip(".")
 
 
 def stamp(t):
