@@ -60,6 +60,8 @@ class DashboardTests(unittest.TestCase):
         found = link([a, b], rows)
         self.assertEqual(found[a["day"]]["end"], t + 9000)
         self.assertEqual(found[a["day"]]["waves"], 2)
+        self.assertEqual(found[a["day"]]["numbers"], [1, 2])
+        self.assertEqual(found[b["day"]]["numbers"], [1])
         self.assertEqual(found[b["day"]]["implied"], 3)
         self.assertEqual(found[b["day"]]["basis"], "pool")
         self.assertEqual(link([dict(a, paid=0), dict(b, open=True)], rows), {})
@@ -68,6 +70,47 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(link([b], [event(50000, 200, "a")]), {})
         self.assertEqual(link([b], [event(1, 200, "a"), event(9900, 200, "b")]), {})
         self.assertEqual(link([b, dict(b, day=a["day"])], rows), {})
+
+    def test_early_receipts_stay_visible_without_guessing_a_tie(self):
+        day = "2030-08-16"
+        start = periods.cutoff(day) + 100
+        r = dict(day=day, paid=0, qualified=3, estimate=150, updated=start - 30)
+        records = [
+            dict(known=True, amount=150, recipient=str(i), ts=start + 15 * i,
+                 block=i, ex=1, wallet=i)
+            for i in (1, 2)
+        ]
+        report = dict(official=[r], rounds=[{}], history=[dict(records[-1])])
+
+        def update():
+            periods.attach(report, records, lambda rows: watch.batches(rows, 2))
+            return report["matches"].get(day)
+
+        m = update()
+        self.assertTrue(m["provisional"])
+        self.assertEqual((m["paid"], m["reportedPaid"]), (2, 0))
+        self.assertEqual(m["mine"], [150, 150])
+        self.assertEqual(m["numbers"], [1])
+        self.assertEqual(report["history"][0]["roundNo"], 1)
+        self.assertEqual(report["rounds"][0]["number"], 1)
+        report["official"].append(dict(r, day="2030-08-15"))
+        self.assertIsNone(update())
+        report["official"].pop()
+        r.update(paid=2, updated=start + 40)
+        self.assertFalse(update()["provisional"])
+        r.update(paid=0, estimate=149)
+        self.assertIsNone(update())
+        self.assertEqual(report["history"][0]["roundNo"], 1)
+
+    def test_numbers_survive_rolling_window(self):
+        rows = [
+            dict(known=True, ts=9000 * i, amount=10, recipient="a", block=i, ex=1, wallet=0)
+            for i in range(97)
+        ]
+        report = dict(official=[], rounds=watch.rounds(rows, 0)[-90:])
+        periods.attach(report, rows, lambda batch: watch.batches(batch, 0))
+        self.assertEqual(report["rounds"][0]["number"], 8)
+        self.assertEqual(report["rounds"][-1]["number"], 97)
 
     def test_wallets(self):
         chain.configure([chain.SOURCE, chain.HOTKEY])

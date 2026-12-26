@@ -45,6 +45,7 @@ function moreButton(id, total, count, unit, open) {
 }
 // The paid counter is independent of eligibility. Never derive it by subtraction.
 function officialExplanation(r) {
+  if (r.match?.provisional) return '官方已记录 ' + r.paid + ' 个，链上已见 ' + r.match.paid + ' 个。期次暂按单笔金额推定。'
   const diff = r.paid + r.unpaid - r.qualified
   const base = `已发放 ${r.paid} 个地址，当前达标但待发的有 ${r.unpaid} 个。`
   if (diff) {
@@ -110,6 +111,117 @@ function rowBudget(daily) {
 }
 
 
+
+let onlyMine = false
+let index = {rows:[], byReceipt:new Map(), byRound:new Map()}
+
+// A styled number works even for rounds beyond the Unicode circled digits.
+function badge(n) {
+  if (!Number.isInteger(n) || n < 1) return ''
+  return `<span class="roundNo" aria-label="第 ${n} 轮" title="第 ${n} 轮">${n}</span>`
+}
+
+function badges(numbers) {
+  if (!numbers?.length) return ''
+  return `<span class="roundNos">${numbers.map(badge).join('')}</span>`
+}
+
+function rangeLabel(interval, short = false) {
+  if (!interval) return '期次待核'
+  const a = date(interval.start), b = date(interval.end)
+  return a + '–' + (short && a.slice(0,2) === b.slice(0,2) ? b.slice(3) : b)
+}
+
+function buildIndex(d, now) {
+  const periods = timelineRows(d, now)
+  const byReceipt = new Map(), byRound = new Map(), extra = new Map()
+  const key = (b, wallet, unit) => [b.block, b.ex, wallet, unit].join('/')
+  const txPeriod = new Map()
+  for (const r of periods) {
+    r.id = r.interval.day
+    r.receipts = []
+    if (!r.match) continue
+    for (const n of r.match.numbers || []) {
+      if (!byRound.has(n)) byRound.set(n, [])
+      byRound.get(n).push(r)
+    }
+    for (const b of r.match.batches) {
+      b.mine.forEach((v, j) => {
+        if (v) txPeriod.set(key(b,j+1,r.match.unit), r)
+      })
+    }
+  }
+  // Never hide finalized deposits while a summary is missing or ambiguous.
+  for (const x of d.history || []) {
+    if (!x.known) continue
+    let r = txPeriod.get(key(x,x.wallet,x.amount))
+    if (!r) {
+      const id = 'tx-' + (x.roundNo || x.block)
+      if (!extra.has(id)) extra.set(id, {id, number:x.roundNo, receipts:[]})
+      r = extra.get(id)
+    }
+    r.receipts.push(x)
+    byReceipt.set(x, r)
+  }
+  return {rows:[...[...extra.values()].reverse(), ...periods], byReceipt, byRound}
+}
+
+function walletLabel(receipts) {
+  const ids = [...new Set(receipts.map(x => x.wallet))].sort((a,b) => a-b)
+  return ids.length ? '地址 ' + ids.join('、') : ''
+}
+
+function myAmount(receipts) {
+  if (!receipts.length) return dash
+  return `<b class="green">+${amt(sum(receipts.map(x=>x.amount)))}</b><small>${walletLabel(receipts)}</small>`
+}
+
+function receiptList(receipts) {
+  return receipts.map(x =>
+    `<p>地址 ${x.wallet}　${precise(x.ts)}　<b>+${raw(x.amount)} SN107</b></p>`).join('')
+}
+
+function receiptNote(g) {
+  const mine = [...index.byReceipt].filter(([x]) => x.roundNo && x.roundNo === g.number)
+  const labels = [...new Set(mine.map(([,r]) => rangeLabel(r.interval, narrow.matches)))]
+  const count = g.mine.filter(Boolean).length
+  if (!labels.length) return `${count} / ${D.addresses.length} 个地址收到`
+  return (labels.length > 1 ? labels.length + ' 期' : labels[0]) + ` · ${count}/${D.addresses.length} 地址`
+}
+
+function unplacedRow(r, ctx) {
+  const open = detail === r.id
+  const tag = badge(r.number)
+  const label = (ctx.mobile ? tag : '') + '期次待核'
+  const values = [expandButton(label, open), myAmount(r.receipts)]
+  if (!ctx.mobile) values.unshift(tag || dash)
+  const round = D.rounds.find(g => g.number === r.number)
+  const row = values.map(x=>`<td>${x}</td>`).join('')
+  const note = `${dt(r.receipts[0].ts)} 已到账 · 奖励期待核对`
+  return `<tr class="dayrow found unplaced ${open?'picked':''}" data-open="${safe(r.id)}">${row}
+    <td colspan="${ctx.columns.length-values.length}">${note}</td></tr>` +
+    (open ? `<tr class="moreline"><td colspan="${ctx.columns.length}"><div class="dayDetail">
+      <div><b>链上已确认</b>${receiptList(r.receipts)}</div>
+      <div>暂时不能确定奖励期。${round ? '本轮开始于 '+precise(round.start)+'。' : ''}</div>
+    </div></td></tr>` : '')
+}
+
+function focusDeposit() {
+  const latest = [...index.byReceipt.values()].at(-1)
+  if (!latest) return openSection('ledger')
+  mode = 'daily'
+  onlyMine = true
+  expanded = index.rows.filter(r => r.receipts.length).indexOf(latest) >= rowBudget(true)
+  detail = latest.id
+  renderTrack()
+  const target = $('track').querySelector('.picked')
+  if (target) {
+    target.scrollIntoView({block:'center'})
+    target.querySelector('button')?.focus({preventScroll:true})
+  }
+}
+
+
 function timelineRows(data, now) {
   return (data.official || []).map((r, i) => {
     const interval = rewardWindow(r.day)
@@ -117,9 +229,10 @@ function timelineRows(data, now) {
     const delayed = !r.updated || r.failed || now - r.updated > maxAge
     // The local app may have refreshed its summary since the last finalized block.
     const m = data.matches?.[r.day]
-    const valid = m && !r.open && r.updated && r.paid === m.paid &&
-      r.estimate === m.estimate && r.pool === m.pool &&
-      m.start >= interval.end && m.end <= r.updated
+    const valid = m && !r.open && r.updated && m.start >= interval.end &&
+      m.estimate === r.estimate && m.pool === r.pool &&
+      (m.provisional ? r.qualified === m.qualified && r.paid === m.reportedPaid :
+        m.paid === r.paid && m.end <= r.updated)
     return {...r, interval, delayed, match: valid ? m : null}
   }).sort((a, b) => b.interval.end - a.interval.end)
 }
@@ -136,25 +249,26 @@ function chainDetail(r) {
     m.basis === 'rounded' ? '单笔金额与官方估算保留两位小数后一致。' : '单笔金额与官方估算一致。'
   const id = r.interval.day
   const keepOpen = document.querySelector(`.batches[open][data-id="${id}"]`)
-  const receipts = m.batches.flatMap(b => b.mine.map((v, j) => v ?
-    `<p>地址 ${j+1}　${precise(b.ts)}　<b>+${raw(v)}</b></p>` : '')).join('')
-  return `<b>链上发放 · 推定</b>
+  const receipts = receiptList(r.receipts)
+  const reason = m.provisional ? '官方已付数尚未对上，暂按唯一匹配的单笔金额推定。' : '收款地址数与官方已发放数一致。' + basis
+  return `<b>${badges(m.numbers)}链上发放 · 推定</b>
     <p>首笔 ${precise(m.start)}　末笔 ${precise(m.end)}</p>
     <p>${m.paid} 笔 · 每笔 ${raw(m.unit)} SN107 · 历时 ${spanTime(m.end-m.start)}</p>
-    ${receipts}<p class="sub">收款地址数与官方已发放数一致。${basis}</p>
+    ${receipts}<p class="sub">${reason}</p>
     <details class="batches" data-id="${id}" ${keepOpen?'open':''}>
     <summary>查看 ${m.batches.length} 批明细</summary>${batchList(m.batches)}</details>`
 }
 
+
 function timelineRow(r, ctx) {
+  if (!r.interval) return unplacedRow(r, ctx)
   const {mobile, personal, now, px, demo, columns} = ctx
-  const {start, end, day} = r.interval
+  const {end, day} = r.interval
   const m = r.match
   const open = detail === day
-  const mine = m ? sum(m.mine) : 0
-  const from = date(start), to = date(end)
-  const label = mobile && from.slice(0,2) === to.slice(0,2) ? from+'–'+to.slice(3) : from+'–'+to
-  const paid = r.updated ? r.paid : null
+  const tag = badges(m?.numbers)
+  const label = rangeLabel(r.interval, mobile)
+  const paid = m ? m.paid : r.updated ? r.paid : null
   const pending = paid === 0 && now >= end && !r.delayed && !r.open
   const status = now < end ? '未截止' : pending ? '暂未发放' : r.delayed || r.open ? '待更新' : '待核对'
   const first = m ? mobile ? `${date(m.start)}<small>${time(m.start)}</small>` : dt(m.start) :
@@ -163,12 +277,14 @@ function timelineRow(r, ctx) {
   const elapsed = mobile ? Math.floor(delay/3600)+'时'+String(Math.floor(delay/60)%60).padStart(2,'0')+'分' : spanTime(delay)
   const waiting = m ? elapsed : pending ? `<span class="muted">已等${mobile?'<br>':' '}${elapsed}</span>` : dash
   const td = (v, cls = '') => `<td class="${cls}">${v}</td>`
-  let cells = td(expandButton(label, open)) + td(first, 'firstPay') + td(waiting)
+  let cells = mobile ? '' : td(tag || dash)
+  cells += td(expandButton(label + (mobile ? tag : ''), open))
+  if (personal) cells += td(myAmount(r.receipts), 'received')
+  cells += td(first, 'firstPay') + td(waiting)
   if (!mobile) cells += td(r.updated ? r.qualified + ' 个' : dash)
-  cells += td(paid == null ? dash : paid + ' 个', paid ? 'paid' : '')
+  cells += td(paid == null ? dash : paid + ' 个' + (m?.provisional ? '<small>链上</small>' : ''), paid ? 'paid' : '')
   if (!mobile || !personal) cells += td(m ? amt(m.unit) : dash)
-  if (personal) cells += td(mine ? `<b class="green">+${amt(mine)}</b>` : dash)
-  const line = `<tr class="dayrow ${mine?'found':''} ${open?'picked':''}" data-open="${day}">${cells}</tr>`
+  const line = `<tr class="dayrow ${r.receipts.length?'found':''} ${open?'picked':''}" data-open="${day}">${cells}</tr>`
   if (!open) return line
   return line + `<tr class="moreline"><td colspan="${columns.length}"><div class="dayDetail">
     <div>${rewardDetail(r,px,demo)}</div><div>${chainDetail(r)}</div>
@@ -176,21 +292,28 @@ function timelineRow(r, ctx) {
 }
 
 function renderTimeline(d) {
-  const now = nowSeconds(), rows = timelineRows(d, now)
+  const now = nowSeconds()
+  const mobile = narrow.matches, personal = d.addresses.length > 0
+  const mine = onlyMine && personal
+  const rows = mine ? index.rows.filter(r => r.receipts.length) : index.rows
   const count = rowBudget(true)
   const shown = rows.slice(0, expanded ? rows.length : count)
-  const mobile = narrow.matches, personal = d.addresses.length > 0
-  const boundaries = new Set(shown.flatMap(x => [time(x.interval.start), time(x.interval.end)]))
+  const boundaries = new Set(shown.flatMap(x => x.interval ? [time(x.interval.start),time(x.interval.end)] : []))
   const cutoff = boundaries.size === 1 ? `每日 ${[...boundaries][0]} 截止` : '点开看起止时间'
-  const columns = mobile ? ['奖励期', '首笔*', '等待', '已发放', personal ? '我的到账' : '每份'] :
-    ['奖励期', '首笔发放（推定）', '等待时长', '达标地址', '已发放', '实发每份']
-  if (!mobile && personal) columns.push('我的到账')
-  const ctx = {mobile, personal, now, px: quote(d,now), demo:d.demo, columns}
+  const columns = mobile ? ['奖励期'] : ['轮次', '奖励期']
+  if (personal) columns.push('我的到账')
+  columns.push(...(mobile ? ['首笔*', '等待'] : ['首笔发放（推定）', '等待时长', '达标地址']))
+  columns.push('已发放')
+  if (!mobile || !personal) columns.push('实发每份')
+  const ctx = {mobile, personal, now, px:quote(d,now), demo:d.demo, columns}
   const body = shown.map(r => timelineRow(r,ctx)).join('')
-  put('track', head(columns) + `<tbody>${body||'<tr><td colspan="'+columns.length+'">等待奖励数据同步</td></tr>'}</tbody>`)
-  $('trackHint').textContent = mobile ? '* 推定 · '+cutoff : `${cutoff} · 等待从截止算到首笔 · 点开看分批`
-  moreButton('more', rows.length, count, '期', expanded)
+  const empty = mine ? '暂未查到我的到账' : '等待奖励数据同步'
+  $('track').classList.toggle('personal', personal)
+  put('track', head(columns) + `<tbody>${body||'<tr><td colspan="'+columns.length+'">'+empty+'</td></tr>'}</tbody>`)
+  $('trackHint').textContent = mobile ? '* 推定 · 北京时间' : `${cutoff} · 等待从截止算到首笔 · 点开看分批`
+  moreButton('more', rows.length, count, rows.some(r=>!r.interval)?'条':'期', expanded)
 }
+
 
 const paths = {
   total: 'M3 6h16v14H3z M3 6l12-3v3 M20 11h-6v4h6z',
@@ -201,7 +324,8 @@ const paths = {
 
 function metric(icon, label, value, note, tone = '', dialog = '') {
   const tag = dialog ? 'button' : 'div'
-  return `<${tag} class="metric" ${dialog?`data-dialog="${dialog}"`:''}>
+  const action = dialog === 'locate' ? 'data-locate' : dialog ? 'data-dialog="' + dialog + '"' : ''
+  return `<${tag} class="metric" ${action}>
     <span class="label"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[icon]}"/></svg>${label}${dialog?' ›':''}</span>
     <span class="val ${tone}">${value}</span><small>${note}</small></${tag}>`
 }
@@ -223,7 +347,6 @@ function renderOverview(d, ctx) {
   const totalNote = `${mine.length} 笔` + (px != null ? ' · 现价约 ' + money(total, px) : '')
   const unitChange = prev ? (g.unit / prev.unit - 1) * 100 : null
   const change = prev ? `较上轮 ${unitChange>=0?'+':''}${unitChange.toFixed(1)}%` : '首次记录'
-  const paidCount = g.mine.filter(Boolean).length
   const seen = latest ? '+' + amt(latest) : stale ? '待同步' : run < 7200 ? '等待核对' : '未见到账'
   const estimateNow = estimate(d.rounds, d.rounds.length - 1)
   const delta = estimateNow ? estimateNow.at - d.ts : 0
@@ -233,8 +356,8 @@ function renderOverview(d, ctx) {
   put('stats',
     (personal ? metric('total', '我的累计到账', amount(total), totalNote, 'green', 'ledger') :
       metric('total', '最近一轮发放', g.count + '<em>笔</em>', g.people + ' 个地址', 'green')) +
-    (personal ? metric('mine', '最近一轮 · 我的到账', seen, `${paidCount} / ${d.addresses.length} 个地址收到`, latest ? 'green' : '') :
-      metric('mine', '最近一轮单笔中位数', amount(g.unit), change)) +
+    (personal ? metric('mine', badge(g.number) + '本轮到账', seen, receiptNote(g), latest ? 'green' : '', latest ? 'locate' : '') :
+      metric('mine', badge(g.number) + '本轮单笔中位数', amount(g.unit), change)) +
     metric('clock', '距上次全网发放', stale ? '数据延迟' : dur(run), dt(g.end) + ' 末笔', ageTone) +
     metric('next', '预计下轮首笔', eta, etaNote, !stale && delta < 0 ? 'amber' : '', 'forecast'))
   const txText = (day, label) => label + (!day ? '暂无记录' : day.count ? ` <b>${day.count}</b> 笔` : ' 0 笔')
@@ -267,7 +390,7 @@ function renderAccounts(d, ctx) {
       <td>${last?`${date(last.ts)}<small>${time(last.ts)}</small>`:dash}</td>
       <td>${bal?amt(d.balances[i]):dash}${bal&&px!=null?'<small>≈ '+money(d.balances[i],px)+'</small>':''}</td></tr>`
   }).join('')
-  put('compare', personal ? head(['收款地址', '最近一轮', '累计到账', '上次到账', '持有量']) + `<tbody>${rows}</tbody>` :
+  put('compare', personal ? head(['收款地址', '本轮到账', '累计到账', '上次到账', '持有量']) + `<tbody>${rows}</tbody>` :
     '<tbody><tr><td class="empty">只看全网 · 运行 <code>python3 app.py --setup</code> 可添加地址。</td></tr></tbody>')
   put('prices', `<span>SN107 ≈ <b>${usd(px)}</b></span><span>TAO ≈ ${usd(now-d.taoTime<900?d.tao:null)}</span><span>本轮始于 ${dt(g.start)}</span>`)
   if (personal) renderLedger(d, px)
@@ -289,13 +412,14 @@ function renderChart(d, cycles) {
     let w = 418 / gap.length,
       h = x / 3600,
       X = 29 + w * (i + .5);
-    chart += '<rect x="' + (X - w * .29) + '" width="' + w * .58 + '" y="' + Y(h) + '" height="' + (107 - Y(h)) + '" rx="3" fill="' + (h >= 48 ? '#d8a057' : i === gap.length - 1 ? '#16694f' : '#95bdac') + '"><title>' + dt(d.rounds.at(i - gap.length).start) + ' · ' + dur(x) + '</title></rect><text font-size="10" fill="#4e5e55" text-anchor="middle" x="' + X + '" y="' + (Y(h) - 4) + '">' + Math.round(h) + '</text>'
+    chart += '<rect x="' + (X - w * .29) + '" width="' + w * .58 + '" y="' + Y(h) + '" height="' + (107 - Y(h)) + '" rx="3" fill="' + (h >= 48 ? '#d8a057' : i === gap.length - 1 ? '#16694f' : '#95bdac') + '"><title>' + '第 ' + d.rounds.at(i - gap.length).number + ' 轮 · ' + dt(d.rounds.at(i - gap.length).start) + ' · ' + dur(x) + '</title></rect><text font-size="10" fill="#4e5e55" text-anchor="middle" x="' + X + '" y="' + (Y(h) - 4) + '">' + Math.round(h) + '</text>'
   })
   put('plot', chart + '<text x="30" y="123" font-size="11" fill="#666">' + date(d.rounds.at(-gap.length).start) + '</text><text x="446" y="123" text-anchor="end" font-size="11" fill="#666">' + date(g.start) + '</text></svg>')
   $('chartText').textContent = '近 ' + gap.length + ' 次 · 小时'
 }
 
 function render(d) {
+  index = buildIndex(d, nowSeconds())
   const now = nowSeconds(),
     personal = d.addresses.length > 0,
     waiting = !d.rounds?.length
@@ -351,12 +475,29 @@ function render(d) {
   $('foot').textContent = `Finney #${d.block} · 每 40 秒查链`
 }
 
+
 function renderLedger(d, px) {
-  const q = v => money(v, px)
   const open = new Set([...$('ledgerRows').querySelectorAll('details[open]')].map(x => x.dataset.tx))
-  put('ledgerRows', [...d.history].reverse().map(x => '<details class="item" data-tx="' + safe(x.id) + '" ' + (open.has(x.id) ? 'open' : '') + '><summary><span>' + date(x.ts) + '<small>' + time(x.ts, 8) + '</small></span><span>地址 ' + x.wallet + '<small>' + (x.known ? 'Minos' : '来源待核') + '</small></span><span class="arrow green"><b>+' + amt(x.amount) + '</b><small>现价约 ' + q(x.amount) + '</small></span></summary>' +
-    '<div class="info">到账数量　' + raw(x.amount) + ' SN107<br>链上交易　' + copy(x.block + '-' + x.ex, x.block + '-' + x.ex) + '<br>区块哈希　' + copy(x.hash, x.hash.slice(0, 11) + '…' + x.hash.slice(-8)) + '<br>收款地址　' + copy(d.addresses[x.wallet - 1], short(d.addresses[x.wallet - 1])) + '<br>Finney · StakeAdded 与 StakeTransferred 已匹配</div></details>').join('') || '<div class="empty">暂未查到转入</div>')
+  const rows = [...d.history].reverse().map(x => {
+    const r = index.byReceipt.get(x)
+    const label = x.known ? rangeLabel(r?.interval, narrow.matches) : '来源待核'
+    const period = r?.interval ? `推定奖励期　${dt(r.interval.start)} 至 ${dt(r.interval.end)}<br>` : ''
+    return `<details class="item" data-tx="${safe(x.id)}" ${open.has(x.id)?'open':''}>
+      <summary>
+        <span>${date(x.ts)}<small>${time(x.ts, 8)}</small></span>
+        <span>${badge(x.roundNo)} 地址 ${x.wallet}<small>${label}</small></span>
+        <span class="arrow green"><b>+${amt(x.amount)}</b><small>现价约 ${money(x.amount, px)}</small></span>
+      </summary>
+      <div class="info">${period}到账数量　${raw(x.amount)} SN107<br>
+        链上交易　${copy(x.block + '-' + x.ex, x.block + '-' + x.ex)}<br>
+        区块哈希　${copy(x.hash, x.hash.slice(0, 11) + '…' + x.hash.slice(-8))}<br>
+        收款地址　${copy(d.addresses[x.wallet - 1], short(d.addresses[x.wallet - 1]))}<br>
+        Finney · StakeAdded 与 StakeTransferred 已匹配</div>
+    </details>`
+  })
+  put('ledgerRows', rows.join('') || '<div class="empty">暂未查到转入</div>')
 }
+
 
 function renderAlerts(d, now) {
   $('status').className = 'control dot ' + (!d.bark.enabled ? 'muted' : d.bark.pending || !d.bark.heartbeat || now - d.bark.heartbeat > 150 ? 'amber' : 'green')
@@ -488,7 +629,9 @@ function roundRow(g) {
 }
 
 function trackDetails(g, i) {
-  return `<div class="myLine">${mineLines(g)}</div><div>单笔中位 ${raw(g.unit)} SN107 · ${g.bandCount===1?'每笔同额':g.bandCount+' 档金额'}</div>` + batchView(g, i)
+  const periods = (index.byRound.get(g.number) || []).map(r => rangeLabel(r.interval))
+  const note = periods.length ? '<div>推定奖励期　' + periods.join('、') + '</div>' : ''
+  return note + `<div class="myLine">${mineLines(g)}</div><div>单笔中位 ${raw(g.unit)} SN107 · ${g.bandCount===1?'每笔同额':g.bandCount+' 档金额'}</div>` + batchView(g, i)
 }
 
 function renderTrack() {
@@ -500,6 +643,9 @@ function renderTrack() {
     b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
   }
   $('track').className = mode
+  $('mineOnly').hidden = mode !== 'daily' || !personal
+  $('mineOnly').setAttribute('aria-pressed', String(onlyMine))
+  $('mineOnly').textContent = onlyMine ? '查看全部' : '只看我的'
   const status = $('officialStatus')
   $('brief').hidden = mode === 'daily'
   status.hidden = mode !== 'daily'
@@ -517,6 +663,7 @@ function renderTrack() {
     const open = i === detail,
       found = sum(g.mine) > 0
     const values = predictions ? estimateRow(g, D.rounds.length - 1 - i) : roundRow(g)
+    values[0] = badge(g.number) + values[0]
     const cells = values.map((x, k) => `<td>${!k&&g.count?expandButton(x,open):x}</td>`).join('')
     const line = `<tr class="roundrow ${found?'found':''} ${open?'picked':''}" ${g.count?'data-open="'+i+'"':''}>${cells}</tr>`
     return line + (open && g.count ? `<tr class="moreline"><td colspan="${columns.length}">${trackDetails(g,i)}</td></tr>` : '')
@@ -561,6 +708,13 @@ document.addEventListener('click', async e => {
   }
   const b = e.target.closest('button');
   if (!b) return
+  if (b.hasAttribute('data-locate')) return focusDeposit()
+  if (b.id === 'mineOnly') {
+    onlyMine = !onlyMine
+    detail = null
+    expanded = false
+    return renderTrack()
+  }
   if (b.dataset.dialog) {
     openSection(b.dataset.dialog);
     return
@@ -584,6 +738,7 @@ document.addEventListener('click', async e => {
   }
   if (b.dataset.mode) {
     mode = b.dataset.mode;
+    onlyMine = false;
     detail = null;
     expanded = false;
     renderTrack()

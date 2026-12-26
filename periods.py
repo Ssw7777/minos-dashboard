@@ -118,19 +118,58 @@ def disjoint_matches(options):
         yield from resolved.items()
 
 
-def link_periods(official, records, make_batches):
-    waves = split_waves(records)
+def early_matches(official, waves, options):
+    """A payment may precede the summary update. Only suggest an exact,
+    unique denomination in a closed period. Reserve every possible regular
+    match first, and never claim a transfer twice.
+    """
+    reserved = {key for opts in options.values() for keys, _, _ in opts for key in keys}
+    eligible = [
+        r for r in official if r.get("updated") and not r.get("open")
+        and r.get("estimate") and r.get("paid") is not None
+        and r.get("qualified", 0) > r["paid"] and r["day"] not in options
+    ]
+    pending = defaultdict(list)
+    for unit, parts in waves.items():
+        for wave, batch in parts:
+            key = (wave, unit)
+            if key in reserved:
+                continue
+            rows = [
+                r for r in eligible if r["estimate"] == unit
+                and cutoff(r["day"]) <= batch[0]["ts"]
+                and len(batch) <= r["qualified"]
+            ]
+            if len(rows) != 1:
+                continue
+            r = rows[0]
+            pending[r["day"]].append((key, batch, r))
+    for day, choices in pending.items():
+        if len(choices) != 1:
+            continue
+        key, batch, r = choices[0]
+        if len(batch) < r["paid"] or len({x["recipient"] for x in batch}) != len(batch):
+            continue
+        if len(batch) == r["paid"] and batch[-1]["ts"] <= r["updated"]:
+            continue
+        yield day, ({key}, batch, ("estimate", r.get("shares")))
+
+
+def link_periods(official, records, make_batches, *, waves=None):
+    if waves is None:
+        waves = split_waves(records)
     options = {}
-    source = {}
+    source = {r["day"]: r for r in official}
     for r in official:
         if r.get("open") or not r.get("paid") or not r.get("updated"):
             continue
         choices = list(candidates(r, waves))
         if choices:
-            source[r["day"]] = r
             options[r["day"]] = choices
     links = {}
-    for day, (keys, rows, (basis, shares)) in disjoint_matches(options):
+    regular = dict(disjoint_matches(options))
+    early = dict(early_matches(official, waves, options))
+    for day, (keys, rows, (basis, shares)) in {**regular, **early}.items():
         r = source[day]
         # Only expose the selected transactions' timestamps, amounts and
         # local wallet subtotals. Never export recipient fingerprints.
@@ -142,6 +181,10 @@ def link_periods(official, records, make_batches):
             basis=basis,
             implied=shares,
             waves=len(keys),
+            numbers=sorted(n for n, _ in keys),
+            provisional=day in early,
+            reportedPaid=r["paid"],
+            qualified=r.get("qualified"),
             paid=len(rows),
             pool=r.get("pool"),
             estimate=r.get("estimate"),
@@ -154,7 +197,24 @@ def link_periods(official, records, make_batches):
 def attach(report, rows, make_batches):
     # An unavailable or malformed summary must never stop the chain cursor.
     try:
-        report["matches"] = link_periods(report["official"], rows, make_batches)
+        # Count from the first observed wave in the full cache, even when
+        # the API only exposes the last 90 rounds.
+        waves = split_waves(rows)
+        total = max((parts[-1][0] for parts in waves.values()), default=0)
+        rounds = report.get("rounds", [])
+        for n, group in enumerate(rounds, total - len(rounds) + 1):
+            group["number"] = n
+        by_batch = {
+            (x["block"], x["ex"]): n
+            for parts in waves.values() for n, batch in parts
+            for x in batch if x.get("wallet")
+        }
+        for tx in report.get("history", []):
+            if tx.get("known"):
+                tx["roundNo"] = by_batch.get((tx["block"], tx["ex"]))
+        report["matches"] = link_periods(
+            report["official"], rows, make_batches, waves=waves
+        )
     except (
         KeyError,
         TypeError,
