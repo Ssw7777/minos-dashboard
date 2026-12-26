@@ -14,12 +14,60 @@ import demo
 import alerts
 import chain
 import official
+import periods
 import watch
 
 
 class DashboardTests(unittest.TestCase):
     def tearDown(self):
         chain.configure([])
+
+    def test_rewards_and_receipts(self):
+        d = demo.sample()
+        self.assertEqual(len(d["matches"]), len(d["rounds"]))
+        self.assertNotIn("recipient", json.dumps(d["matches"]))
+        self.assertEqual(
+            sum(sum(m["mine"]) for m in d["matches"].values()),
+            sum(x["amount"] for x in d["history"]),
+        )
+        for day, m in d["matches"].items():
+            self.assertGreaterEqual(m["start"], periods.cutoff(day))
+            self.assertEqual(sum(b["count"] for b in m["batches"]), m["paid"])
+
+    def test_period_boundaries(self):
+        for a, b, hours in [
+            ("2026-03-07", "2026-03-08", 23),
+            ("2026-10-31", "2026-11-01", 25),
+            ("2026-12-31", "2027-01-01", 24),
+        ]:
+            self.assertEqual(periods.cutoff(b) - periods.cutoff(a), hours * 3600)
+
+    def test_distinct_periods_in_one_round_and_late_top_up(self):
+        t = periods.cutoff("2031-01-03")
+        a = dict(day="2031-01-02", paid=2, estimate=100, updated=t + 30000)
+        b = dict(a, day="2031-01-03", paid=1, pool=600, estimate=150)
+
+        def event(gap, unit, recipient):
+            return dict(
+                ts=t + gap, known=True, amount=unit, recipient=recipient,
+                block=1000 + gap, ex=1, wallet=0,
+            )
+
+        def link(official, rows):
+            return periods.link_periods(official, rows, lambda x: watch.batches(x, 0))
+
+        rows = [event(1, 100, "a"), event(2, 200, "a"), event(9000, 100, "b")]
+        found = link([a, b], rows)
+        self.assertEqual(found[a["day"]]["end"], t + 9000)
+        self.assertEqual(found[a["day"]]["waves"], 2)
+        self.assertEqual(found[b["day"]]["implied"], 3)
+        self.assertEqual(found[b["day"]]["basis"], "pool")
+        self.assertEqual(link([dict(a, paid=0), dict(b, open=True)], rows), {})
+        self.assertEqual(link([a], rows[:-1] + [event(9000, 100, "a")]), {})
+        self.assertEqual(link([b], [event(-1, 200, "a")]), {})
+        self.assertEqual(link([b], [event(50000, 200, "a")]), {})
+        self.assertEqual(link([b], [event(1, 200, "a"), event(9900, 200, "b")]), {})
+        self.assertEqual(link([b, dict(b, day=a["day"])], rows), {})
 
     def test_wallets(self):
         chain.configure([chain.SOURCE, chain.HOTKEY])

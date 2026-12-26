@@ -3,15 +3,16 @@
 import datetime as dt
 import time
 
-from watch import ET, days, rounds
+from periods import attach
+from watch import ET, batches, days, rounds
 
 
 def sample():
     now = int(time.time())
     day = dt.datetime.fromtimestamp(now, ET).date()
-    at = now - 11 * 3600
+    at = now - 8 * 3600
     starts = [at]
-    for gap in (26, 25, 32, 23, 28, 25, 30, 20, 34, 21, 27):
+    for gap in (26, 25, 26, 23, 28, 25, 30, 20, 26, 21, 23):
         starts.append(starts[-1] - gap * 3600)
     records = []
     for i, t in enumerate(reversed(starts)):
@@ -34,9 +35,10 @@ def sample():
             )
     groups = rounds(records, 2)
     official = []
-    for i, g in enumerate(reversed(groups)):
-        count = g["people"] + 3
-        paid = 0 if i == 0 else count // 2 if i == 1 else count
+    for i in range(len(groups) + 2):
+        g = groups[-max(1, i - 1)]
+        count = g["people"]
+        paid = 0 if i < 2 else count
         official.append(
             dict(
                 day=(day - dt.timedelta(days=i)).isoformat(),
@@ -52,7 +54,7 @@ def sample():
                 pool=(count + 5) * g["unit"] if i else None,
             )
         )
-    return dict(
+    result = dict(
         demo=True,
         ts=now,
         now=now * 1000,
@@ -76,3 +78,5 @@ def sample():
         ),
         firstTime=starts[-1],
     )
+    attach(result, records, lambda items: batches(items, 2))
+    return result

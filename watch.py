@@ -238,6 +238,9 @@ def publish(s):
             heartbeat=alerts.get("checked"),
         ),
     )
+    from periods import attach
+
+    attach(report, rows, lambda items: batches(items, len(WALLETS)))
     write("feed/live.json", report)
 
 

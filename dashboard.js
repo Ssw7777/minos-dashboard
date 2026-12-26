@@ -59,7 +59,6 @@ function officialExplanation(r) {
 const narrow = matchMedia('(max-width:700px)')
 const compact = matchMedia('(min-width:941px) and (max-height:830px)')
 const beijingDay = ts => new Date((ts + 28800) * 1000).toISOString().slice(0, 10)
-const shortDay = iso => iso.slice(5).replace('-', '/')
 const sourceClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/New_York',
   hour: '2-digit',
@@ -82,90 +81,6 @@ function rewardWindow(day) {
     day: beijingDay(end)
   }
 }
-// A date is a display key only. Never infer a reward ID from a transfer.
-function timelineRows(data, now) {
-  const days = new Map()
-
-  function forDay(day) {
-    if (!days.has(day)) days.set(day, {
-      day,
-      parts: []
-    })
-    return days.get(day)
-  }
-  for (const [i, r] of(data.official || []).entries()) {
-    const interval = rewardWindow(r.day)
-    const maxAge = i <= 2 ? 900 : i < 7 || r.unpaid ? 7800 : 100800
-    const delayed = !r.updated || r.failed || now - r.updated > maxAge
-    forDay(interval.day).reward = {
-      ...r,
-      interval,
-      delayed
-    }
-  }
-  for (const x of data.daily || []) forDay(x.day).chain = x
-  for (const group of data.rounds || []) {
-    const split = new Map()
-    for (const [i, b] of group.batches.entries()) {
-      const day = beijingDay(b.ts)
-      if (!split.has(day)) split.set(day, [])
-      split.get(day).push({
-        ...b,
-        position: i + 1
-      })
-    }
-    for (const [day, batches] of split) {
-      const item = forDay(day)
-      item.parts.push({
-        group,
-        batches
-      })
-    }
-  }
-  return [...days.values()].sort((a, b) => b.day.localeCompare(a.day))
-}
-// Find the middle one or two transfers in the amount histogram.
-function transferMedian(bands, count) {
-  if (!count || sum(bands.map(x => x[1])) !== count) return null
-  let n = 0,
-    first
-  for (const [amount, size] of bands.sort((a, b) => a[0] - b[0])) {
-    n += size
-    if (n * 2 >= count && first === undefined) first = amount
-    if (n * 2 > count) return Math.floor((first + amount) / 2)
-  }
-  return null
-}
-
-function chainSummary(row) {
-  const batches = row.parts.flatMap(x => x.batches)
-  const count = sum(batches.map(x => x.count))
-  const {
-    chain
-  } = row
-  if (!count && !chain) return null
-  const complete = count > 0 && (!chain || count === chain.count)
-  const bands = batches.flatMap(b => b.bands)
-  const perTx = complete ? transferMedian(bands, count) : null
-  const record = chain || {
-    count,
-    people: null,
-    total: sum(bands.map(([v, n]) => v * n)),
-    start: batches[0].ts,
-    end: batches.at(-1).ts,
-    mine: batches[0].mine.map((_, i) => sum(batches.map(b => b.mine[i])))
-  }
-  const times = !record.count ? '' : row.parts.length > 1 && complete ?
-    row.parts.map(x => time(x.batches[0].ts)).join('、') :
-    time(record.start) + (record.end !== record.start ? '–' + time(record.end) : '')
-  return {
-    ...record,
-    perTx,
-    times,
-    complete
-  }
-}
-
 function rewardDetail(r, px, demo) {
   if (!r) return '<b>奖励统计</b><p>这一天没有可用的官方汇总。</p>'
   const link = demo ? '示例数据' : `<a target="_blank" rel="noopener noreferrer" href="https://app.theminos.ai/v1/payouts/summary?date=${encodeURIComponent(r.day)}">官方原始数据 ↗</a>`
@@ -182,115 +97,101 @@ function rewardDetail(r, px, demo) {
     <p class="sub">${r.delayed?'上次成功同步':'更新于'} ${precise(r.updated)}</p>`
 }
 
-function chainDetail(row, x) {
-  let h = `<b>${safe(row.day)} 当天的实际转账</b>`
-  if (row.day > beijingDay(nowSeconds())) return h + '<p>尚未到这一天，链上数据届时更新。</p>'
-  if (!x) return h + '<p>暂无这一天的链上数据。</p>'
-  if (!x.count) return h + '<p>在已确认区块中还没有查到发放。</p>'
-  h += `<p>${x.count} 笔${x.people==null?'':` · ${x.people} 个地址`} · 共 ${raw(x.total)} SN107</p>`
-  if (x.perTx != null) h += `<p>单笔中位数 ${raw(x.perTx)} SN107</p>`
-  if (x.mine.length) h += '<p>' + x.mine.map((v, j) => `地址 ${j+1} ${v?`<b class="green">+${raw(v)}</b>`:'未见到账'}`).join('　') + '</p>'
-  if (!x.complete) return h + `<p>${time(x.start,8)} 至 ${time(x.end,8)}，批次明细暂不可用。</p>`
-  for (const {
-      group,
-      batches
-    }
-    of row.parts) {
-    const first = batches[0],
-      last = batches.at(-1)
-    const cross = batches.length !== group.batches.length
-    const head = `${time(first.ts,8)}${first.ts===last.ts?'':'–'+time(last.ts,8)} · ${batches.length} 批`
-    const id = String(Number(first.block)) + '-' + Number(first.ex)
-    const open = document.querySelector('.batches[open][data-id="' + id + '"]')
-    h += `<details class="batches" data-id="${id}" ${open?'open':''}><summary>${head}${cross?' · 跨日轮次':''} · 查看明细</summary>`
-    if (cross) h += `<p>本轮开始于 ${dt(group.start)}，只列出当天的批次。</p>`
-    h += batchList(batches) + '</details>'
-  }
-  return h
-}
-
-function timelineHeader(personal, cutoff) {
-  const last = personal ? '我的到账' : '发放总量'
-  const mobile = narrow.matches
-  const labels = mobile ? ['达标', '已发放', '笔数', last] : ['达标地址', '已发放', '预计每份', '转账时间', '笔数 / 地址', '单笔中位', last]
-  const lhs = mobile ? 2 : 3,
-    rhs = mobile ? 2 : 4
-  const official = cutoff ? `官方奖励 · 当日 ${cutoff} 截止` : '官方奖励 · 按截止日'
-  return `<thead><tr><th rowspan="2" scope="col">日期</th>
-    <th class="leftGroup" colspan="${lhs}" scope="colgroup">${mobile?(cutoff?'奖励 · '+cutoff+' 截止':'官方奖励'):official}</th>
-    <th class="rightGroup" colspan="${rhs}" scope="colgroup">${mobile?'当天链上转账':'当天链上转账 · 00:00 至 24:00'}</th></tr>
-    <tr>${labels.map((label,i)=>`<th scope="col" class="${i===lhs?'split':''}">${label}</th>`).join('')}</tr></thead>`
-}
-
-function timelineRow(row, ctx) {
-  const {
-    personal,
-    today,
-    cutoff,
-    px,
-    demo
-  } = ctx
-  const r = row.reward
-  const x = chainSummary(row)
-  const open = detail === row.day
-  const mine = x ? sum(x.mine) : 0
-  const endText = r ? time(r.interval.end) : ''
-  const note = r?.delayed ? (r.updated ? '上次记录' : '待更新') : row.day > today ? '明日截止' :
-    !cutoff && r ? `${endText} 截止` : row.day === today ? '今天' : ''
-  const paid = r?.updated ? r.paid : null
-  const amount = personal ? mine : x?.total
-  const hasAmount = amount > 0
-  const finalValue = hasAmount ? `<b class="${personal?'green':''}">${personal?'+':''}${amt(amount,personal?5:2)}</b>` : dash
-  const txCount = x ? x.count + (narrow.matches ? ' 笔' : x.count && x.people != null ? ' / ' + x.people : ' 笔') : dash
-  const td = (s, cls = '') => `<td class="${cls}">${s}</td>`
-  let cells = td(expandButton(shortDay(row.day), open) + (note ? `<small>${note}</small>` : ''))
-  cells += td(r?.updated ? r.qualified + ' 个' : dash)
-  cells += td(paid == null ? dash : paid + ' 个', paid ? 'paid' : '')
-  if (!narrow.matches) {
-    cells += td(r?.updated && r.estimate != null ? amt(r.estimate) : dash)
-    cells += td(x?.times || dash, 'split')
-    cells += td(txCount)
-    cells += td(x?.perTx == null ? dash : amt(x.perTx))
-  } else cells += td(txCount, 'split')
-  cells += td(finalValue)
-  const line = `<tr class="dayrow ${mine?'found':''} ${open?'picked':''}" data-open="${safe(row.day)}">${cells}</tr>`
-  if (!open) return line
-  return line + `<tr class="moreline"><td colspan="${narrow.matches?5:8}"><div class="dayDetail">
-    <div>${rewardDetail(r,px,demo)}</div><div>${chainDetail(row,x)}</div>
-    </div></td></tr>`
-}
-
 function rowBudget(daily) {
   if (innerWidth <= 940) return daily ? 7 : 5
   const top = $('network').getBoundingClientRect().top + scrollY
   const header = $('network').querySelector('.head').offsetHeight
   const small = compact.matches,
     tall = innerHeight >= 960
-  const overhead = (small ? 72 : tall ? 94 : 82) + (daily ? 2 : 1) * (small ? 28 : 32)
+  const overhead = (small ? 72 : tall ? 94 : 82) + (small ? 28 : 32)
   const row = daily ? (small ? 34 : tall ? 43 : 38) : (small ? 42 : tall ? 54 : 48)
   const free = innerHeight - top - header - overhead
   return Math.min(daily ? 11 : 9, Math.max(3, Math.floor(free / row)))
 }
 
+
+function timelineRows(data, now) {
+  return (data.official || []).map((r, i) => {
+    const interval = rewardWindow(r.day)
+    const maxAge = i <= 2 ? 900 : i < 7 || r.unpaid ? 7800 : 100800
+    const delayed = !r.updated || r.failed || now - r.updated > maxAge
+    // The local app may have refreshed its summary since the last finalized block.
+    const m = data.matches?.[r.day]
+    const valid = m && !r.open && r.updated && r.paid === m.paid &&
+      r.estimate === m.estimate && r.pool === m.pool &&
+      m.start >= interval.end && m.end <= r.updated
+    return {...r, interval, delayed, match: valid ? m : null}
+  }).sort((a, b) => b.interval.end - a.interval.end)
+}
+
+function chainDetail(r) {
+  const m = r.match
+  if (!m) {
+    if (!r.updated || r.delayed) return '等待官方数据更新。'
+    if (r.interval.end > nowSeconds()) return '本期尚未截止。'
+    if (!r.paid) return '官方暂未记录本期付款。'
+    return '还不能确定对应批次。可切换到「按轮」查看已确认的转账。'
+  }
+  const basis = m.basis === 'pool' ? `按链上单笔金额反推奖池分为 ${m.implied} 份，当前估算按 ${r.shares} 份。` :
+    m.basis === 'rounded' ? '单笔金额与官方估算保留两位小数后一致。' : '单笔金额与官方估算一致。'
+  const id = r.interval.day
+  const keepOpen = document.querySelector(`.batches[open][data-id="${id}"]`)
+  const receipts = m.batches.flatMap(b => b.mine.map((v, j) => v ?
+    `<p>地址 ${j+1}　${precise(b.ts)}　<b>+${raw(v)}</b></p>` : '')).join('')
+  return `<b>链上发放 · 推定</b>
+    <p>首笔 ${precise(m.start)}　末笔 ${precise(m.end)}</p>
+    <p>${m.paid} 笔 · 每笔 ${raw(m.unit)} SN107 · 历时 ${spanTime(m.end-m.start)}</p>
+    ${receipts}<p class="sub">收款地址数与官方已发放数一致。${basis}</p>
+    <details class="batches" data-id="${id}" ${keepOpen?'open':''}>
+    <summary>查看 ${m.batches.length} 批明细</summary>${batchList(m.batches)}</details>`
+}
+
+function timelineRow(r, ctx) {
+  const {mobile, personal, now, px, demo, columns} = ctx
+  const {start, end, day} = r.interval
+  const m = r.match
+  const open = detail === day
+  const mine = m ? sum(m.mine) : 0
+  const from = date(start), to = date(end)
+  const label = mobile && from.slice(0,2) === to.slice(0,2) ? from+'–'+to.slice(3) : from+'–'+to
+  const paid = r.updated ? r.paid : null
+  const pending = paid === 0 && now >= end && !r.delayed && !r.open
+  const status = now < end ? '未截止' : pending ? '暂未发放' : r.delayed || r.open ? '待更新' : '待核对'
+  const first = m ? mobile ? `${date(m.start)}<small>${time(m.start)}</small>` : dt(m.start) :
+    `<span class="muted">${status}</span>`
+  const delay = m ? m.start - end : now - end
+  const elapsed = mobile ? Math.floor(delay/3600)+'时'+String(Math.floor(delay/60)%60).padStart(2,'0')+'分' : spanTime(delay)
+  const waiting = m ? elapsed : pending ? `<span class="muted">已等${mobile?'<br>':' '}${elapsed}</span>` : dash
+  const td = (v, cls = '') => `<td class="${cls}">${v}</td>`
+  let cells = td(expandButton(label, open)) + td(first, 'firstPay') + td(waiting)
+  if (!mobile) cells += td(r.updated ? r.qualified + ' 个' : dash)
+  cells += td(paid == null ? dash : paid + ' 个', paid ? 'paid' : '')
+  if (!mobile || !personal) cells += td(m ? amt(m.unit) : dash)
+  if (personal) cells += td(mine ? `<b class="green">+${amt(mine)}</b>` : dash)
+  const line = `<tr class="dayrow ${mine?'found':''} ${open?'picked':''}" data-open="${day}">${cells}</tr>`
+  if (!open) return line
+  return line + `<tr class="moreline"><td colspan="${columns.length}"><div class="dayDetail">
+    <div>${rewardDetail(r,px,demo)}</div><div>${chainDetail(r)}</div>
+    </div></td></tr>`
+}
+
 function renderTimeline(d) {
-  const now = nowSeconds(),
-    rows = timelineRows(d, now)
+  const now = nowSeconds(), rows = timelineRows(d, now)
   const count = rowBudget(true)
   const shown = rows.slice(0, expanded ? rows.length : count)
-  const boundaries = new Set(shown.filter(x => x.reward).map(x => time(x.reward.interval.end)))
-  const cutoff = boundaries.size === 1 ? [...boundaries][0] : null
-  const ctx = {
-    personal: d.addresses.length > 0,
-    today: beijingDay(now),
-    px: quote(d, now),
-    demo: d.demo,
-    cutoff
-  }
-  const body = shown.map(x => timelineRow(x, ctx)).join('')
-  put('track', timelineHeader(ctx.personal, cutoff) + `<tbody>${body||'<tr><td colspan="'+(narrow.matches?5:8)+'">等待数据同步</td></tr>'}</tbody>`)
-  $('trackHint').textContent = '奖励按截止日，转账按到账日，可能相隔几天。'
-  moreButton('more', rows.length, count, '天', expanded)
+  const mobile = narrow.matches, personal = d.addresses.length > 0
+  const boundaries = new Set(shown.flatMap(x => [time(x.interval.start), time(x.interval.end)]))
+  const cutoff = boundaries.size === 1 ? `每日 ${[...boundaries][0]} 截止` : '点开看起止时间'
+  const columns = mobile ? ['奖励期', '首笔*', '等待', '已发放', personal ? '我的到账' : '每份'] :
+    ['奖励期', '首笔发放（推定）', '等待时长', '达标地址', '已发放', '实发每份']
+  if (!mobile && personal) columns.push('我的到账')
+  const ctx = {mobile, personal, now, px: quote(d,now), demo:d.demo, columns}
+  const body = shown.map(r => timelineRow(r,ctx)).join('')
+  put('track', head(columns) + `<tbody>${body||'<tr><td colspan="'+columns.length+'">等待奖励数据同步</td></tr>'}</tbody>`)
+  $('trackHint').textContent = mobile ? '* 推定 · '+cutoff : `${cutoff} · 等待从截止算到首笔 · 点开看分批`
+  moreButton('more', rows.length, count, '期', expanded)
 }
+
 const paths = {
   total: 'M3 6h16v14H3z M3 6l12-3v3 M20 11h-6v4h6z',
   mine: 'M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5',
@@ -461,7 +362,7 @@ function renderAlerts(d, now) {
   $('status').className = 'control dot ' + (!d.bark.enabled ? 'muted' : d.bark.pending || !d.bark.heartbeat || now - d.bark.heartbeat > 150 ? 'amber' : 'green')
   $('status').textContent = !d.bark.enabled ? 'Bark 未开启' : d.bark.pending ? 'Bark 待发送' : !d.bark.heartbeat ? 'Bark 待同步' : now - d.bark.heartbeat > 150 ? 'Bark 检查延迟' : 'Bark 已开启'
   put('noticeLog', d.bark.log.map(x => '<div>' + dt(x.ts) + '　' + safe(x.title) + ' · 服务已接收</div>').join('') || '暂无记录')
-  put('method', '<h3>统计方法</h3><div>已知发放地址　' + copy(d.source, short(d.source)) + '</div><div>自 ' + dt(d.firstTime) + ' 起按已知发放地址的成功 SN107 转账统计。相邻两笔间隔满 2 小时划为新一轮。一个链上交易编号算一批，笔数按实际转账事件统计。耗时是同轮首末笔的时间差，距上轮按两轮首笔计算。历史预计时间只用该轮及以前最近 7 次间隔的中位数回算，首次记录无预测。多档金额按实际笔数计算中位数。按天使用北京时间，区分未见发放与查询中断。</div><div>到账时间无法确定对应的任务日或达标时间。下次计数重置为北京时间 ' + dt(d.reset) + '。价格按链上 SN107/TAO 与币安 TAO/USDT 折算，不含滑点和费用。</div>')
+  put('method', '<h3>统计方法</h3><div>已知发放地址　' + copy(d.source, short(d.source)) + '</div><div>自 ' + dt(d.firstTime) + ' 起按已知发放地址的成功 SN107 转账统计。相邻两笔间隔满 2 小时划为新一轮。一个链上交易编号算一批，笔数按实际转账事件统计。耗时是同轮首末笔的时间差，距上轮按两轮首笔计算。历史预计时间只用该轮及以前最近 7 次间隔的中位数回算，首次记录无预测。多档金额按实际笔数计算中位数。</div><div>奖励期按人数和金额推定。下次计数重置为北京时间 ' + dt(d.reset) + '。价格按链上 SN107/TAO 与币安 TAO/USDT 折算，不含滑点和费用。</div>')
 }
 const spanTime = v => {
   v = Math.max(0, Math.round(v))
@@ -559,6 +460,7 @@ function batchList(b) {
   let h = '<div class="batchlist"><div class="batchtitle"><span>批次</span><span>到账时间</span><span>距前批</span><span>笔数</span><span>单笔数量</span></div>'
   b.forEach((p, k) => {
     const mine = sum(p.mine)
+    if (k && beijingDay(p.ts) !== beijingDay(b[k-1].ts)) h += '<div class="batchmine">' + date(p.ts) + '</div>'
     const label = p.bands.length === 1 ? amt(p.bands[0][0], 5) : p.bands.length + ' 档'
     h += '<div class="batchrow ' + (mine ? 'mybatch' : '') + '" title="区块交易 ' + p.block + '-' + p.ex + '"><span>' + (p.position || k + 1) + '</span><span>' + time(p.ts, 8) + '</span><span class="' + (p.gap >= 300 ? 'amber' : '') + '">' + (p.gap == null ? '首批' : spanTime(p.gap)) + '</span><span>' + p.count + '</span><span>' + label + '</span></div>'
     if (mine || p.bands.length > 1) h += '<div class="batchmine">' + p.mine.map((v, j) => v ? '地址 ' + (j + 1) + ' 收到 +' + raw(v) + ' · ' + p.block + '-' + p.ex : '').filter(Boolean).join('　') + (p.bands.length > 1 ? '<div>' + p.bands.map(([v, c]) => raw(v) + ' × ' + c + ' 笔').join('　') + '</div>' : '') + '</div>'
@@ -599,6 +501,7 @@ function renderTrack() {
   }
   $('track').className = mode
   const status = $('officialStatus')
+  $('brief').hidden = mode === 'daily'
   status.hidden = mode !== 'daily'
   if (mode === 'daily') {
     const latest = D.official?.[0]

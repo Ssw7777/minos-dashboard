@@ -180,7 +180,7 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
  #compare td,#track td{font-size:10.5px}
  .seg button{padding-inline:5px}
 }
-/* Daily rewards and transfers share a Beijing calendar date, not an identifier. */
+/* One row per reward period. */
 #network{grid-column:1/-1}
 #cycle,#personal{height:100%;display:flex;flex-direction:column}
 #personal #prices,#cycle #timing{margin-top:auto}
@@ -193,17 +193,13 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
 #network .seg{margin-left:auto}
 #track.daily thead th{height:30px}
 #track.daily thead tr:first-child th{font-weight:600}
-#track.daily th:first-child[rowspan]{width:12%}
-#track.daily .leftGroup{width:35%;background:#edf6f0;color:#27624b}
-#track.daily .rightGroup{background:#edf3f6;color:#3d5c71}
-#track.daily thead tr+tr th:nth-child(-n+3){background:#f6faf7}
-#track.daily thead tr+tr th:nth-child(n+4){background:#f5f8fa}
-#track.daily :is(.split,.rightGroup){border-left:1px solid #e0eae5}
+#track.daily th:first-child{width:18%}
+#track.daily th:nth-child(2){width:18%}
+#track.daily th:nth-child(3){width:16%}
+#track.daily .firstPay{font-weight:620}
+#track.daily .dayrow .muted{font-size:inherit}
 #track.daily .paid{font-weight:680;color:var(--green)}
 #track.daily .dayrow td{height:38px;padding-block:2px}
-#track.daily .dayrow td:first-child small{display:inline;margin-left:6px}
-#track.daily .dayrow td:first-child:has(small) button{width:auto}
-#track.daily .found{background:linear-gradient(to right,white 47%,#ebf7ef 47%)}
 #track.daily tr.dayrow:hover,#track.daily tr.dayrow.picked{background:#edf6f1}
 .dayDetail{display:grid;grid-template-columns:45% 1fr;gap:22px;padding:3px 4px}
 .dayDetail>div{min-width:0;overflow-wrap:anywhere}
@@ -235,19 +231,19 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
  #cycle{order:3}
  #network .head{padding-block:7px}
  #brief{order:3;width:100%;justify-content:space-between;gap:4px}
- #track.daily th:first-child[rowspan]{width:13%}
- #track.daily .dayrow td:first-child small{display:block;margin-left:0}
- #track.daily .dayrow td{height:36px}
- #track.daily .dayrow td:nth-child(5){font-size:11px}
+ #track.daily .dayrow td{height:36px;font-size:12px}
  #track .moreline td{font-size:12px}
  .dayDetail{grid-template-columns:1fr;gap:8px;padding:0}
  .dayDetail>div+div{padding-top:7px;border-top:1px solid #d9e5df}
  #network .head .row{gap:8px}
 }
 @media(max-width:700px){
- #track.daily th:first-child[rowspan]{width:19%}
- #track.daily .leftGroup{width:38%}
- #track.daily .found{background:linear-gradient(to right,white 57%,#ebf7ef 57%)}
+ #track.daily th:first-child{width:24%}
+ #track.daily th:nth-child(2){width:18%}
+ #track.daily th:nth-child(3){width:21%}
+ #track.daily th:nth-child(4){width:16%}
+ #track.daily .dayrow td small{font-size:inherit}
+ #track.daily .dayrow td{line-height:1.25}
  #track.daily thead th{height:26px}
  #track.daily .dayrow td{font-size:12px}
  #track.daily .dayrow td:last-child{font-size:11.5px}
@@ -260,7 +256,7 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
  #network .head .row{gap:6px}
  #network .head h2 small{display:none}
  #track.daily .dayrow td{font-size:11.5px}
- #network .head h2:after{content:"北京";font-size:10px;color:var(--muted);font-weight:400}
+ #network .head h2:after{content:"北京时间";font-size:10px;color:var(--muted);font-weight:400}
 }
 @media(max-width:374px){
  #track.daily .dayrow td,#track.daily .dayrow td:last-child{font-size:10.5px}

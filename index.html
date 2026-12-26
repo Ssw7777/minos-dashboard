@@ -38,7 +38,7 @@
             <button class="link" data-dialog="guide">说明 ›</button>
           </div>
           <div class="seg" role="group" aria-label="发放记录视图">
-            <button data-mode="daily">按天</button>
+            <button data-mode="daily">按期</button>
             <button data-mode="rounds">按轮</button>
             <button data-mode="estimates">预测对照</button>
           </div>
@@ -61,17 +61,12 @@
 <dialog id="guide" aria-labelledby="guideTitle">
   <div class="head"><h2 id="guideTitle">发放记录怎么看？</h2><button data-close aria-label="关闭">×</button></div>
   <div class="info">
-    <p>所有日期和时间都按北京时间显示。点日期可查看这一期的统计区间和当天的转账批次。</p>
-    <h3>奖励按截止日统计</h3>
-    <p>达标和已发放都是地址数，已发放采用官方有付款记录的地址数。奖励一般在北京时间 13:00 截止，夏季为 12:00。尚未截止的数字仍会变化。</p>
-    <h3>转账按实际发生日统计</h3>
-    <p>每天从 00:00 开始，统计当日链上确认的发放和个人到账。跨过午夜的批次分别计入各自日期。</p>
-    <p>奖励可能隔几天才转账，同一轮也可能补发多期。官方没有提供逐笔对应关系，不能用同一行的两个数推断漏发。</p>
-    <p>0 表示已查到的数量为零。横线表示没有对应记录、暂时缺少数据或还不能估算。</p>
-    <h3>合计比达标数多或少</h3>
-    <p>把已发和待发相加，再与当前达标地址数比较。已付地址可能未列入当前达标名单。仅凭数量不能认定多发、少发或个人漏领。</p>
-    <h3>预计每份</h3>
-    <p>官方估算按奖励份数计算，可能包括达标但未绑定地址的账户。金额单位为 SN107，实际到账以链上记录为准。</p>
+    <h3>按期看奖励</h3>
+    <p>每期按北京时间显示，通常 13:00 截止，夏季为 12:00。等待时长从截止算到链上首笔。</p>
+    <p>达标和已发放均为官方公布的地址数。已发放为 0 表示本期尚无付款记录。横线表示暂无对应数据。</p>
+    <h3>发放时间如何确定？</h3>
+    <p>官方未给出逐笔期号。按截止时间、已发地址数和链上金额推定对应批次。遇到多种可能时显示「待核对」。</p>
+    <p>点开奖励期看首末笔和匹配依据。「按轮」保留全部已识别转账，包括尚未归到某期的记录。</p>
   </div>
 </dialog>
 <dialog id="forecast" aria-labelledby="forecastTitle">
