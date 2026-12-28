@@ -3,13 +3,15 @@
 import datetime as dt
 import time
 
-from periods import attach
+from periods import FIRST_DAY, attach
 from receipt_prices import apply_prices
 from watch import ET, batches, days, rounds
 
 
 def sample():
-    now = int(time.time())
+    # Keep every synthetic reward within the supported calendar on any host.
+    first_demo = dt.datetime.combine(FIRST_DAY + dt.timedelta(days=14), dt.time(), ET)
+    now = max(int(time.time()), int(first_demo.timestamp()))
     day = dt.datetime.fromtimestamp(now, ET).date()
     at = now - 8 * 3600
     starts = [at]

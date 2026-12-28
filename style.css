@@ -290,15 +290,8 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
  #track.daily .received small{font-size:10px}
 }
 @media(max-width:700px){
- #track.daily th:first-child,#track.daily.personal th:first-child{width:24%}
- #track.daily th:nth-child(2),#track.daily.personal th:nth-child(2){width:23%}
- #track.daily th:nth-child(3),#track.daily.personal th:nth-child(3){width:16%}
- #track.daily th:nth-child(4),#track.daily.personal th:nth-child(4){width:21%}
- #track.daily.personal th:nth-child(5){width:16%}
- #track.daily:not(.personal) th:nth-child(2){width:16%}
- #track.daily:not(.personal) th:nth-child(3){width:21%}
- #track.daily:not(.personal) th:nth-child(4){width:16%}
- #track.daily .dayrow button .roundNos{display:flex;margin-top:1px}
+
+
  #track.daily .dayrow td{height:41px}
  #track.daily .dayrow .roundNo{font-size:9px}
  #track .unplaced td:last-child{font-size:11px}
@@ -336,4 +329,115 @@ dialog .head{position:sticky;top:0;z-index:1;background:#fff;border-bottom:1px s
   .atValue{font-size:10px}
   #track.daily tr.found td{padding-block:3px}
   .item .arrow small{font-size:10px}
+}
+/* Daily reward calendar */
+:root{--green:#087456;--ink:#182f2b;--line:#e5ede9;--soft:#f7faf8}
+body{background:#f4f7f5}
+.card,dialog{border-color:#dee7e2;border-radius:16px;box-shadow:0 2px 3px #123c2603,0 5px 16px #143a2b05}
+#stats{background:linear-gradient(110deg,#e3f7ec,#f8fdfa 25%,#fff 40%);position:relative;isolation:isolate}
+.metric:first-child{position:relative;isolation:isolate}
+.alpine{position:absolute;z-index:-1;pointer-events:none;bottom:-14px;right:0;width:49%;max-height:116%}
+.metric:first-child .val,#stats [data-locate] .val{font-weight:740;font-size:clamp(21px,2.24vw,28px)}
+.metric:first-child .label,.metric:first-child small{color:#376457}
+.metric:first-child+.metric{border-color:transparent}
+@media(prefers-reduced-motion:no-preference){
+ .alpine .sun,#plot rect,.dayrow .roundNo,.dayrow,.seg button{transition:transform .24s ease,background .2s,fill .2s}
+ .metric:hover .sun{transform:translateY(-5px)}
+ #track .dayrow:hover .roundNo{transform:scale(1.12)}
+}
+#plot [data-wave]{cursor:pointer}
+#plot [data-wave]:is(:hover,:focus-visible) .bar{fill:#18725b}
+#plot [data-wave]:focus-visible{outline:1px solid #18725b}
+#plot [data-wave]:is(:hover,:focus-visible) text{font-weight:700;fill:#075e46}
+#stats [data-locate] .label svg{display:inline-block}
+.walletId{font-weight:650;display:inline-flex;align-items:center;gap:6px}
+.walletId:before{content:"";width:8px;height:8px;border-radius:3px;transform:rotate(45deg);background:#40af8d}
+#compare tr:nth-child(even) .walletId:before{background:#759fd4}
+#compare td:nth-child(2){font-size:1.12em}
+#network .head .row{gap:10px}
+#queueText,.stateLabel,.inferred{display:inline-flex;align-items:center;border-radius:99px;color:#966019;background:#fdf4e4;font-weight:550;white-space:nowrap;line-height:1.45}
+#queueText{padding:2px 9px;font-size:11.5px}
+#network [data-dialog="guide"]{font-weight:500;color:#53756a}
+#track.daily .ordinal{position:relative}
+#track.daily .ordinal:before{position:absolute;content:"";width:1.5px;top:-1px;bottom:-1px;background:#d4e4de;left:calc(50% - .75px)}
+#track.daily tbody tr:first-child .ordinal:before{top:50%}
+#track.daily tbody tr:last-child .ordinal:before{bottom:50%}
+#track.daily .roundNo{position:relative;font-size:11.5px;width:2em;height:2em;color:#536f66;border-color:#ccdcd5;font-weight:700}
+#track.daily .dayrow.found{box-shadow:none;background:#edf9f2}
+#track.daily .found .roundNo{background:#11805f;color:white;border-color:#11805f}
+#track.daily .queued .roundNo{background:#fff9ed;border-color:#e8c382;color:#98601c}
+#track.daily .today .roundNo{background:#eff5fe;border-color:#a9c7e7;color:#326693}
+#track.daily .dayrow:hover,#track.daily .dayrow.picked{background:#e1f3eb}
+#track.daily th:first-child{width:7%}
+#track.daily th:nth-child(2){width:15%}
+#track.daily.personal th:nth-child(3){width:17%}
+#track.daily.personal th:nth-child(4){width:16%}
+#track.daily.personal th:nth-child(5){width:14%}
+#track.daily .quiet,#track.daily td>.muted:not(:only-child){color:#83928f}
+#track.daily .received>.muted,#track.daily td:last-child>.muted{color:#a5b6af}
+#track.daily .paid{color:#29443b}
+#track.daily .found .paid{color:var(--green)}
+#track.daily .stateLabel{gap:5px;padding:3px 9px;font-size:12px}
+.stateLabel i{height:6px;width:6px;background:#de9f42;border-radius:100%}
+.today .stateLabel,.syncing .stateLabel{color:#376d99;background:#ebf4fe}
+.today .stateLabel i,.syncing .stateLabel i{background:#6398c6}
+#track.daily .inferred{vertical-align:1px;margin-left:5px;padding:1px 5px;border-radius:5px;font-size:10px;color:#546f64;background:#fff;border:1px solid #d5e6df}
+#track.daily .dayLabel button{font-size:1.02em}
+#track.daily .received b{font-size:1.1em}
+#track.daily .found .atValue{font-weight:500;color:#40715e}
+#track.daily .roundNos{white-space:nowrap}
+#track .roundrow .roundNos{margin-right:4px}
+@media(min-width:941px) and (min-height:960px){.alpine{bottom:-18px}}
+@media(min-width:941px) and (max-height:830px){.alpine{bottom:-10px;width:43%}}
+@media(max-width:940px){
+ .alpine{bottom:0;width:44%;max-height:94%}
+ .metric:first-child+.metric{border-color:var(--line)}
+ #queueText{display:none}
+ #track.daily .dayrow td{font-size:11.5px}
+ #track.daily .inferred{font-size:9px;margin-left:2px;padding:0 2px}
+ #track.daily .dayLabel button:before{display:none}
+ #track.daily .roundNo{font-size:10px}
+}
+@media(max-width:700px){
+ .metric:first-child .val,#stats [data-locate] .val{font-size:clamp(19px,5.5vw,23px)}
+ #track.daily .dayrow .roundNo{font-size:10px}
+ #track.daily th:first-child,#track.daily.personal th:first-child{width:10%}
+ #track.daily th:nth-child(2),#track.daily.personal th:nth-child(2){width:19%}
+ #track.daily th:nth-child(3),#track.daily.personal th:nth-child(3){width:21%}
+ #track.daily th:nth-child(4),#track.daily.personal th:nth-child(4){width:17%}
+ #track.daily th:nth-child(5),#track.daily.personal th:nth-child(5){width:20%}
+ #track.daily:not(.personal) th:nth-child(3){width:17%}
+ #track.daily:not(.personal) th:nth-child(4){width:20%}
+ #track.daily:not(.personal) th:nth-child(5){width:15%}
+ #track.daily .dayrow .stateLabel{font-size:10.5px;padding:2px 4px}
+ .stateLabel i{display:none}
+ #track.daily .dayrow .inferred{margin:1px 0 0;line-height:1.05}
+ #track.daily .dayrow td{padding:4px 1px}
+ #track.daily .received .atValue{font-size:10px}
+ #track.daily .dayrow .dayLabel button{font-size:1em}
+ #track.daily .dayrow .firstPay small{font-size:10px}
+ #network .head .row{gap:6px}
+ #trackHint{font-size:10px}
+}
+@media(max-width:540px){
+ .alpine{width:36%;bottom:0}
+ #network .head h2 small,.seg [data-mode=estimates] span{display:none}
+ .metric:first-child small{font-size:10px}
+ #network .seg{gap:0}
+ #network .head{gap:4px}
+}
+@media(max-width:374px){
+ #track.daily .dayrow td,#track.daily .dayrow td:last-child{font-size:10px}
+ #track.daily .dayrow .roundNo{font-size:9px}
+ #network .head .row{gap:4px}
+ .alpine{width:29%;bottom:0}
+ #track.daily .received .atValue{font-size:9px}
+ #track.daily .dayrow .stateLabel{font-size:10px}
+ #compare th:nth-child(3){width:19%}
+ #compare th:nth-child(4){width:16%}
+ #compare th:nth-child(5){width:22%}
+ #compare .green{font-size:11px}
+ #chartText{font-size:9.5px}
+ #stats .metric:first-child small{max-width:80%}
+ #track.daily .dayrow .firstPay small{font-size:9.5px}
 }

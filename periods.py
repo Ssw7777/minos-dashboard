@@ -5,6 +5,7 @@ recipient identifiers leave the grouping step.
 """
 
 from collections import defaultdict
+from itertools import groupby
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -118,43 +119,6 @@ def disjoint_matches(options):
         yield from resolved.items()
 
 
-def early_matches(official, waves, options):
-    """A payment may precede the summary update. Only suggest an exact,
-    unique denomination in a closed period. Reserve every possible regular
-    match first, and never claim a transfer twice.
-    """
-    reserved = {key for opts in options.values() for keys, _, _ in opts for key in keys}
-    eligible = [
-        r for r in official if r.get("updated") and not r.get("open")
-        and r.get("estimate") and r.get("paid") is not None
-        and r.get("qualified", 0) > r["paid"] and r["day"] not in options
-    ]
-    pending = defaultdict(list)
-    for unit, parts in waves.items():
-        for wave, batch in parts:
-            key = (wave, unit)
-            if key in reserved:
-                continue
-            rows = [
-                r for r in eligible if r["estimate"] == unit
-                and cutoff(r["day"]) <= batch[0]["ts"]
-                and len(batch) <= r["qualified"]
-            ]
-            if len(rows) != 1:
-                continue
-            r = rows[0]
-            pending[r["day"]].append((key, batch, r))
-    for day, choices in pending.items():
-        if len(choices) != 1:
-            continue
-        key, batch, r = choices[0]
-        if len(batch) < r["paid"] or len({x["recipient"] for x in batch}) != len(batch):
-            continue
-        if len(batch) == r["paid"] and batch[-1]["ts"] <= r["updated"]:
-            continue
-        yield day, ({key}, batch, ("estimate", r.get("shares")))
-
-
 def link_periods(official, records, make_batches, *, waves=None):
     if waves is None:
         waves = split_waves(records)
@@ -168,8 +132,7 @@ def link_periods(official, records, make_batches, *, waves=None):
             options[r["day"]] = choices
     links = {}
     regular = dict(disjoint_matches(options))
-    early = dict(early_matches(official, waves, options))
-    for day, (keys, rows, (basis, shares)) in {**regular, **early}.items():
+    for day, (keys, rows, (basis, shares)) in regular.items():
         r = source[day]
         # Only expose the selected transactions' timestamps, amounts and
         # local wallet subtotals. Never export recipient fingerprints.
@@ -182,7 +145,7 @@ def link_periods(official, records, make_batches, *, waves=None):
             implied=shares,
             waves=len(keys),
             numbers=sorted(n for n, _ in keys),
-            provisional=day in early,
+            provisional=False,
             reportedPaid=r["paid"],
             qualified=r.get("qualified"),
             paid=len(rows),
@@ -192,6 +155,150 @@ def link_periods(official, records, make_batches, *, waves=None):
             batches=batches,
         )
     return links
+
+
+# The API key is the start date of a reward day. Calendar subtraction in
+# New York keeps the ordinal fixed across DST changes and sliding API windows.
+FIRST_DAY = date(2026, 11, 29)
+
+
+def reward_no(day):
+    return (date.fromisoformat(day) - FIRST_DAY).days + 1
+
+
+def calendar_days(official):
+    """Placeholders keep a failed API request from swallowing a reward day."""
+    if not official:
+        return []
+    records = {date.fromisoformat(r["day"]): r for r in official}
+    first, last = min(records), max(records)
+    out = []
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        r = dict(records.get(day, {}), day=day.isoformat())
+        r["rewardNo"] = reward_no(r["day"])
+        out.append(r)
+    return out
+
+
+def ordered_groups(waves, evidence):
+    """Keep all batches of a unit together. Reassemble attested late top-ups
+    before assigning any days. A group is consumed once, in first-event order.
+    """
+    groups = []
+    used = set()
+    for m in evidence.values():
+        if m["waves"] <= 1 or m["provisional"]:
+            continue
+        keys = {(wave, m["unit"]) for wave in m["numbers"]}
+        combined = [
+            x for wave, part in waves[m["unit"]] if (wave, m["unit"]) in keys
+            for x in part
+        ]
+        groups.append((m["numbers"], combined))
+        used.update(keys)
+    for unit, parts in waves.items():
+        for wave, items in parts:
+            if (wave, unit) in used:
+                continue
+            # Identical units may be paid on consecutive days. If the next
+            # batch repeats a recipient, start the new group at its first tx.
+            recipients = set()
+            group = []
+            for _, batch in groupby(items, key=lambda x: (x["block"], x["ex"])):
+                batch = list(batch)
+                if any(x["recipient"] in recipients for x in batch):
+                    groups.append(([wave], group))
+                    group, recipients = [], set()
+                group.extend(batch)
+                recipients.update(x["recipient"] for x in batch)
+            if group:
+                groups.append(([wave], group))
+
+    def first(group):
+        x = group[1][0]
+        return x["ts"], x["block"], x["ex"], x.get("id", "")
+
+    return sorted(groups, key=first)
+
+
+def assign_days(report, waves, make_batches):
+    """The display follows FIFO. Public counters remain unchanged."""
+    days = calendar_days(report["official"])
+    report["official"] = list(reversed(days))
+    evidence = link_periods(days, (), make_batches, waves=waves)
+    groups = ordered_groups(waves, evidence)
+    eligible = [r for r in days if not r.get("open")]
+    matches = {}
+    owners = {}
+    pos = 0
+    # A new installation may have less chain history than official history.
+    # Ignore only the already-paid prefix before its first verified group.
+    # The official feed rolls forward while the local chain cache can
+    # extend further back. Align to a verified oldest visible reward even
+    # when older payments landed after that day's cutoff.
+    if eligible and reward_no(eligible[0]["day"]) > 1:
+        anchor = evidence.get(eligible[0]["day"])
+        if anchor:
+            for index, (numbers, items) in enumerate(groups):
+                if (numbers == anchor["numbers"]
+                        and items[0]["ts"] == anchor["start"]
+                        and items[0]["amount"] == anchor["unit"]):
+                    groups = groups[index:]
+                    break
+    if groups:
+        first = groups[0][1][0]
+        for i, r in enumerate(eligible):
+            if not r.get("paid"):
+                break
+            item = evidence.get(r["day"])
+            if item and item["start"] == first["ts"] and item["unit"] == first["amount"]:
+                pos = i
+                break
+    for numbers, items in groups:
+        if pos >= len(eligible):
+            break
+        r = eligible[pos]
+        day = r["day"]
+        if items[0]["ts"] < cutoff(day):
+            continue
+        pos += 1
+        unit = items[0]["amount"]
+        batches = make_batches(items)
+        paid = len({x["recipient"] for x in items})
+        evidence_for_day = evidence.get(day)
+        verified = (
+            evidence_for_day is not None and not evidence_for_day["provisional"]
+            and evidence_for_day["numbers"] == numbers
+            and evidence_for_day["unit"] == unit
+            and evidence_for_day["start"] == items[0]["ts"]
+            and evidence_for_day["end"] == items[-1]["ts"]
+            and evidence_for_day["paid"] == paid == len(items)
+        )
+        matches[day] = dict(
+            rewardNo=r["rewardNo"], numbers=numbers, waves=len(numbers),
+            start=items[0]["ts"], end=items[-1]["ts"], unit=unit,
+            basis=evidence_for_day["basis"] if verified else "sequence",
+            implied=evidence_for_day["implied"] if verified else None,
+            provisional=not verified, paid=paid, count=len(items),
+            reportedPaid=r.get("paid"), qualified=r.get("qualified"),
+            pool=r.get("pool"), estimate=r.get("estimate"),
+            mine=[sum(v) for v in zip(*(b["mine"] for b in batches))],
+            batches=batches,
+        )
+        for x in items:
+            if x.get("wallet"):
+                owners[(x["block"], x["ex"], x["wallet"], unit)] = day
+    for tx in report.get("history", []):
+        tx.pop("rewardDay", None)
+        tx.pop("rewardNo", None)
+        if not tx.get("known"):
+            continue
+        day = owners.get((tx["block"], tx["ex"], tx.get("wallet"), tx.get("amount")))
+        if day:
+            tx.update(rewardDay=day, rewardNo=matches[day]["rewardNo"])
+    report["matches"] = matches
+    report["rewardOrder"] = "oldest-closed-first"
 
 
 def attach(report, rows, make_batches):
@@ -212,9 +319,7 @@ def attach(report, rows, make_batches):
         for tx in report.get("history", []):
             if tx.get("known"):
                 tx["roundNo"] = by_batch.get((tx["block"], tx["ex"]))
-        report["matches"] = link_periods(
-            report["official"], rows, make_batches, waves=waves
-        )
+        assign_days(report, waves, make_batches)
     except (
         KeyError,
         TypeError,

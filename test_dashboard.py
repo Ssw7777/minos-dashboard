@@ -73,7 +73,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(link([b], [event(1, 200, "a"), event(9900, 200, "b")]), {})
         self.assertEqual(link([b, dict(b, day=a["day"])], rows), {})
 
-    def test_early_receipts_stay_visible_without_guessing_a_tie(self):
+    def test_early_receipts_follow_oldest_closed_day_through_reconciliation(self):
         day = "2030-08-16"
         start = periods.cutoff(day) + 100
         r = dict(day=day, paid=0, qualified=3, estimate=150, updated=start - 30)
@@ -97,12 +97,89 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(report["rounds"][0]["number"], 1)
         report["official"].append(dict(r, day="2030-08-15"))
         self.assertIsNone(update())
-        report["official"].pop()
+        self.assertEqual(report["history"][0]["rewardDay"], "2030-08-15")
+        report["official"] = [r]
         r.update(paid=2, updated=start + 40)
         self.assertFalse(update()["provisional"])
         r.update(paid=0, estimate=149)
-        self.assertIsNone(update())
+        report["official"] = [r]
+        self.assertEqual(update()["basis"], "sequence")
         self.assertEqual(report["history"][0]["roundNo"], 1)
+
+    def test_calendar_numbers_stable_across_gaps_and_dst(self):
+        self.assertEqual(periods.reward_no("2026-11-29"), 1)
+        keys = ["2027-03-13", "2027-03-14", "2027-03-15"]
+        days = periods.calendar_days([{"day": keys[2]}, {"day": keys[0]}])
+        self.assertEqual([x["day"] for x in days], keys)
+        self.assertNotIn("paid", days[1])
+        self.assertEqual(days[2]["rewardNo"], days[0]["rewardNo"] + 2)
+        self.assertEqual(periods.calendar_days(days[2:])[0], days[2])
+
+    def test_fifo_multi_day_wave_and_partial_sync(self):
+        keys = ["2030-05-01", "2030-05-02", "2030-05-03"]
+        now = periods.cutoff(keys[1]) + 500
+        def event(i, value, user):
+            return dict(known=True, amount=value, recipient=str(user),
+                        ts=now+i, block=400+i, ex=1, wallet=user)
+        def run(records, paid=0):
+            report = dict(
+                official=[dict(day=k, paid=paid, updated=now+80,
+                               open=i==2, estimate=[82, 53, 100][i])
+                          for i, k in enumerate(keys)],
+                history=[dict(x) for x in records], rounds=[{}],
+            )
+            periods.attach(report, records, lambda rows: watch.batches(rows, 2))
+            self.assertEqual(len(report["official"]), 3)
+            self.assertNotIn(keys[2], report["matches"])
+            self.assertEqual([x["rewardDay"] for x in report["history"][:4]],
+                             [keys[0], keys[0], keys[1], keys[1]][:len(records)])
+            return report
+        # Deliberately descending amounts. Sorting by amount would be incorrect.
+        records = [event(0, 82, 1), event(1, 82, 2), event(2, 53, 1), event(3, 53, 2)]
+        for i in range(1, 5):
+            result = run(records[:i])
+            self.assertEqual(len(result["matches"]), 1 if i < 3 else 2)
+            self.assertEqual(sum(m["paid"] for m in result["matches"].values()), i)
+        for paid in (0, 1, 2):
+            result = run(records, paid)
+            for key in keys[:2]:
+                self.assertEqual(result["matches"][key]["provisional"], paid != 2)
+                self.assertEqual(result["matches"][key]["rewardNo"], periods.reward_no(key))
+        result = run(records + [event(4, 100, 1)])
+        self.assertNotIn("rewardDay", result["history"][-1])
+        # Same amount, repeating recipient in a new batch starts another day.
+        run([dict(x, amount=82) for x in records])
+
+    def test_do_not_skip_earlier_unpaid_even_if_later_amount_matches(self):
+        keys = ["2030-02-09", "2030-02-10"]
+        ts = periods.cutoff(keys[1]) + 10
+        rows = [dict(known=True, amount=45, recipient="demo", ts=ts,
+                     block=100, ex=1, wallet=1)]
+        days = [dict(day=keys[0], paid=0, updated=ts, estimate=90),
+                dict(day=keys[1], paid=1, updated=ts, estimate=45)]
+        report = dict(official=days, history=[dict(rows[0])])
+        periods.attach(report, rows, lambda x: watch.batches(x, 1))
+        self.assertEqual(list(report["matches"]), keys[:1])
+        self.assertTrue(report["matches"][keys[0]]["provisional"])
+        self.assertEqual(report["history"][0]["rewardDay"], keys[0])
+
+    def test_late_payment_before_visible_window(self):
+        day = "2030-04-01"
+        start = periods.cutoff(day) + 50
+        days = [dict(day=day, paid=1, updated=start+10, estimate=95)]
+        rows = [dict(known=True, amount=value, recipient="demo", ts=start+i,
+                     block=20+i, ex=1, wallet=1) for i, value in enumerate([50, 95])]
+        report = dict(official=days, history=[dict(x) for x in rows])
+        periods.attach(report, rows, lambda x: watch.batches(x, 1))
+        self.assertEqual(report["matches"][day]["unit"], 95)
+        self.assertNotIn("rewardNo", report["history"][0])
+        self.assertEqual(report["history"][1]["rewardDay"], day)
+
+    def test_bark_period_hint(self):
+        self.assertEqual(alerts.reward_hint({"known": True}, {}), "")
+        tx = dict(known=True, rewardNo=2, rewardDay="2030-12-31")
+        self.assertEqual(alerts.reward_hint(tx, {}), "第 2 轮 · 12/31–01/01 · 按序推定\n")
+        self.assertEqual(alerts.reward_hint(dict(tx, known=False), {}), "")
 
     def test_numbers_survive_rolling_window(self):
         rows = [
@@ -235,6 +312,9 @@ class DashboardTests(unittest.TestCase):
         d.update(checked=d["ts"], init=d["ts"], cut=d["history"][-1]["block"] - 1)
         alerts.route(state, d, d["ts"])
         self.assertEqual(sum(k.startswith("tx-") for k in state["pending"]), 1)
+        key = next(k for k in state["pending"] if k.startswith("tx-"))
+        n = d["history"][-1]["rewardNo"]
+        self.assertIn(f"第 {n} 轮", state["pending"][key]["body"])
         alerts.dispatch(state, d["ts"], lambda s: None, send=lambda title, body: None)
         alerts.route(state, d, d["ts"])
         self.assertEqual(state["pending"], {})

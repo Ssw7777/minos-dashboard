@@ -43,6 +43,24 @@ def push(title, body):
             raise RuntimeError("Bark rejected")
 
 
+def reward_hint(tx, feed):
+    """Optional. A delayed or absent reward summary must never block an alert."""
+    from datetime import date, timedelta
+
+    key = tx.get("rewardDay")
+    number = tx.get("rewardNo")
+    if not tx.get("known") or not key or not number:
+        return ""
+    try:
+        start = date.fromisoformat(key)
+        end = start + timedelta(days=1)
+    except (ValueError, TypeError, OverflowError):
+        return ""
+    match = feed.get("matches", {}).get(key, {})
+    assumed = " · 按序推定" if match.get("provisional", True) else ""
+    return f"第 {number} 轮 · {start:%m/%d}–{end:%m/%d}{assumed}\n"
+
+
 def route(s, d, t):
     sent = s.setdefault("sent", {})
     pending = s.setdefault("pending", {})
@@ -118,7 +136,8 @@ def route(s, d, t):
         add(
             "tx-" + x["id"],
             f"地址 {i} {label} +{fmt(x['amount'])} SN107",
-            f"{stamp(x['ts'])} 北京时间 · 区块 {x['block']}-{x['ex']}"
+            reward_hint(x, d)
+            + f"{stamp(x['ts'])} 北京时间 · 区块 {x['block']}-{x['ex']}"
             + delta
             + ("" if x["known"] else "\n发放地址与历史不同，未计入奖励。"),
         )
@@ -135,7 +154,7 @@ def route(s, d, t):
         add(
             f"quiet-{first}-{level}",
             f"发放间隔已超过 {level} 小时",
-            f"已知发放地址上次转账在 {stamp(last)}，已过 {age(quiet)}。链上检查正常，暂未见新一轮。",
+            f"已知发放地址上次转账在 {stamp(last)}，已过 {age(quiet)}。链上检查正常，暂未见新一次发放。",
         )
     if first <= d["cut"]:
         return
@@ -143,7 +162,7 @@ def route(s, d, t):
         add(
             "resume-" + str(first),
             "再次看到发放",
-            f"{stamp(recent['start'])} 发现新一轮 SN107 转账，距上轮末笔 {age(recent['start'] - groups[-2]['end'])}。个人到账另行提醒。",
+            f"{stamp(recent['start'])} 发现新一批 SN107 转账，距上次末笔 {age(recent['start'] - groups[-2]['end'])}。个人到账另行提醒。",
         )
     if quiet < 7200:
         return
@@ -152,15 +171,15 @@ def route(s, d, t):
     if len(groups) > 1:
         delta = recent["unit"] / groups[-2]["unit"] - 1
         if abs(delta) >= 0.10 - 1e-9:
-            lines.append(f"单笔中位数 {fmt(recent['unit'])} SN107，较上轮 {delta:+.1%}")
+            lines.append(f"单笔中位数 {fmt(recent['unit'])} SN107，较上次 {delta:+.1%}")
         counts = statistics.median(x["people"] for x in groups[-8:-1])
         if counts and abs(recent["people"] / counts - 1) >= 0.30 - 1e-9:
             lines.append(
-                f"收款地址 {recent['people']} 个，较前 7 轮中位数 {recent['people'] / counts - 1:+.1%}"
+                f"收款地址 {recent['people']} 个，较前 7 次中位数 {recent['people'] / counts - 1:+.1%}"
             )
     for i, n in enumerate(recent["mine"], 1):
         if not n:
-            lines.append(f"地址 {i} 本轮未见到账")
+            lines.append(f"地址 {i} 本次未见到账")
     if lines:
         add(
             key,

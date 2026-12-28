@@ -7,6 +7,20 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<template id="alpine"><svg class="alpine" aria-hidden="true" viewBox="0 0 158 98" fill="none">
+ <circle class="sun" cx="87" cy="45" r="17" fill="#FFD481"/>
+ <path d="M22 74 66 41l18 15 19-12 14 7 24-23 17 11v59H15z" fill="#C4E5D9"/>
+ <path d="m55 49 11-8 10 8-7-2-2 3-5-3zM127 42l14-14 11 7-8-2-2 4-6-1z" fill="#FCFFFE"/>
+ <g stroke="#407A6C" stroke-width="1.5" stroke-linecap="round"><path d="M114 35V13"/><path d="M55 25q4-1 6 3 2-4 6-4M45 34q3 0 4 2 1-3 4-3"/></g>
+ <path d="M115 13q5-2 8 0l6 1-4 3 4 3q-5 1-8-1l-6 1z" fill="#ED865E"/>
+ <path d="M23 88 72 64l13 4 29-36 44 44v22H16z" fill="#75B8A5"/>
+ <path d="M114 32 91 84l67 7V76z" fill="#519D8C"/>
+ <path d="m95 56 19-24 21 21-14-6-2 5-6-8-6 8-3-2z" fill="#F3FFFB"/>
+ <path d="M0 98q49-7 64-18t37-7q17 3 30-5l27-15v45z" fill="#3D8F7A"/>
+ <path d="M68 98q22-14 45-14t45-13v27" fill="#226B5C"/>
+ <path d="M133 65q-7 8-27 12t-5 9q13 6-10 12H70q36-9 23-13t5-8q20-3 35-12" fill="#CAE7CC"/>
+ <path d="m145 45-7 16h3l-5 10h18l-5-10h3zM131 56l-5 12h2l-4 8h14l-4-8h2zM63 74l-4 9h2l-3 6h10l-3-6h2z" fill="#256958"/>
+</svg></template>
 <main>
   <header>
     <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#143f35"/><path d="M6 23 15 9h4l-9 14zm8 0 7-11 2 4-5 7z" fill="#80edbf"/><circle cx="24" cy="21.5" r="1.8" fill="white"/></svg>Minos <span>SN107</span></h1>
@@ -26,7 +40,7 @@
         <div class="strip" id="prices"></div>
       </section>
       <section class="card" id="cycle">
-        <div class="head"><h2>发放间隔 <small id="chartText"></small></h2><button class="link" data-dialog="forecast">下轮怎么算？</button></div>
+        <div class="head"><h2>发放间隔 <small id="chartText"></small></h2><button class="link" data-dialog="forecast">下次怎么算？</button></div>
         <div id="plot"></div>
         <div class="strip" id="timing"></div>
       </section>
@@ -35,13 +49,13 @@
         <div class="head">
           <div class="row">
             <h2>发放记录 <small>北京时间 · SN107</small></h2>
-            <button class="link" data-dialog="guide">说明 ›</button>
+            <button class="link" data-dialog="guide">说明</button><span id="queueText" hidden></span>
           </div>
           <button id="mineOnly" aria-pressed="false" hidden>只看我的</button>
           <div class="seg" role="group" aria-label="发放记录视图">
             <button data-mode="daily">按期</button>
-            <button data-mode="rounds">按轮</button>
-            <button data-mode="estimates">预测对照</button>
+            <button data-mode="rounds">按发放</button>
+            <button data-mode="estimates">预测<span>对照</span></button>
           </div>
           <div id="brief" class="strip"></div>
         </div>
@@ -62,18 +76,17 @@
 <dialog id="guide" aria-labelledby="guideTitle">
   <div class="head"><h2 id="guideTitle">发放记录怎么看？</h2><button data-close aria-label="关闭">×</button></div>
   <div class="info">
-    <h3>按期看奖励</h3>
-    <p>每期按北京时间显示，通常 13:00 截止，夏季为 12:00。等待时长从截止算到链上首笔。</p>
-    <p>圈号从本看板最早记录的发放轮次开始顺排。同一轮可能发多期，一期也可能分多轮发。绿色行表示你的地址有到账。</p>
-    <p>达标和已发放按官方公布的地址数显示。标有「链上」时，先显示已确认收款的地址数，待官方更新后再核对。</p>
-    <p>「我的到账」按各笔到账时的价格折算，合计用未舍入的金额计算。点开可看单价，行情缺失时显示待补价。</p>
-    <h3>发放时间如何确定？</h3>
-    <p>官方未给出逐笔期号。按截止时间、已发地址数和链上金额推定对应批次。官方汇总更新前，采用唯一匹配的单笔金额暂估。无法归期的个人到账单列为「期次待核」。</p>
-    <p>点开奖励期看首末笔和匹配依据。「按轮」保留全部已识别转账，包括尚未归到某期的记录。</p>
+    <h3>一天一轮</h3>
+    <p>11/29–11/30 为第 1 轮，之后每天加一。按北京时间显示，冬季 13:00、夏季 12:00 截止。等待时长从截止算到首笔发放。</p>
+    <h3>合发怎么分？</h3>
+    <p>按首笔先后，把同次发放的不同档依次归到最早未发的已截止轮次。官方没有逐笔轮号，「按序」表示归期仍待人数和金额核对。</p>
+    <p>已发放优先显示链上实际收款地址数，点开可看官方统计。绿色行有你的到账，估值按每笔到账时的价格折算。</p>
+    <p>「按发放」合并查看同次的全部批次。相隔满 2 小时算另一次发放。</p>
+
   </div>
 </dialog>
 <dialog id="forecast" aria-labelledby="forecastTitle">
-  <div class="head"><h2 id="forecastTitle">预计下轮首笔 <small>北京时间</small></h2><button data-close aria-label="关闭">×</button></div>
+  <div class="head"><h2 id="forecastTitle">预计下次首笔 <small>北京时间</small></h2><button data-close aria-label="关闭">×</button></div>
   <div id="projection" class="info"></div>
   <div id="roundMetrics" class="info"></div>
 </dialog>
@@ -84,7 +97,7 @@
   <div>每 3 分钟查近期官方汇总，每 40 秒查已确认区块，每 20 秒检查待推送消息。配置 Bark 后才会推送，启动时不会逐笔推送历史到账。手机送达时间取决于推送服务。</div>
 <div>所选地址收到 SN107 转账时逐笔提醒。新来源单独提示待核，暂不计入 Minos 奖励。</div>
 <div>距已知发放地址的末笔满 36 小时标黄，48、72 小时各推送一次。长时间间隔后恢复发放也会提醒。</div>
-<div>新一轮停发满 2 小时后核对。任一地址未见到账、单笔中位数较上轮变化 ≥10%、收款地址数较前 7 轮中位数变化 ≥30%，合并提醒。无法从链上判断是否达标。</div>
+<div>每次停止发放满 2 小时后核对。任一地址未见到账、单笔中位数较上次变化 ≥10%、收款地址数较前 7 次中位数变化 ≥30%，合并提醒。无法从链上判断是否达标。</div>
 <div>确认区块延迟 10 分钟单独报警，恢复后补查。余额延迟 15 分钟单独提醒。</div>
   </div>
   <div class="info" id="method"></div>

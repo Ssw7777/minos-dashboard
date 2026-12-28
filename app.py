@@ -84,11 +84,13 @@ def poll(job, interval, fn):
 
 
 def snapshot():
+    from periods import calendar_days
+
     data = watch.load("feed/live.json", {})
     enabled = bool(os.environ.get("BARK_DEVICE_KEY", "").strip())
     a = watch.load("alerts.json", {}) if enabled else {}
     data.update(
-        official=watch.official_report(),
+        official=calendar_days(watch.official_report())[::-1],
         addresses=chain.WALLETS,
         now=int(time.time() * 1000),
         status=" ".join(x for x in status.values() if x),
